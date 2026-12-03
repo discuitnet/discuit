@@ -174,6 +174,48 @@ func (s *Server) getUsers(w *responseWriter, r *request) error {
 	return w.writeJSON(res)
 }
 
+// /api/reports [GET]
+func (s *Server) getReports(w *responseWriter, r *request) error {
+	_, err := getLoggedInAdmin(s.db, r)
+	if err != nil {
+		return err
+	}
+
+	query := r.urlQueryParams()
+	next := 0
+	if snext := query.Get("next"); snext != "" {
+		if next, err = strconv.Atoi(snext); err != nil {
+			return httperr.NewBadRequest("invalid_id", "Invalid ID.")
+		}
+	}
+	limit := 100
+	if slimit := query.Get("limit"); slimit != "" {
+		if limit, err = strconv.Atoi(slimit); err != nil {
+			return httperr.NewBadRequest("invalid_limit", "Invalid limit.")
+		}
+		if limit > 100 || limit < 1 {
+			limit = 100
+		}
+	}
+
+	reports, nextNext, err := core.GetSiteReports(r.ctx, s.db, next, limit)
+	if err != nil {
+		return err
+	}
+	sNextNext := new(string)
+	*sNextNext = ""
+	if nextNext > 0 {
+		*sNextNext = strconv.Itoa(nextNext)
+	}
+
+	res := struct {
+		Reports []*core.Report `json:"reports"`
+		Next    *string        `json:"next"`
+	}{reports, sNextNext}
+
+	return w.writeJSON(res)
+}
+
 func reloadTorIPBlocking(db *sql.DB, bl *ipblocks.Blocker) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second*10)
 	defer cancel()
