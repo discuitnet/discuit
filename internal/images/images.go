@@ -12,6 +12,8 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/jpeg"
+	"image/png"
 	"log"
 	"math"
 	"net/url"
@@ -25,12 +27,8 @@ import (
 
 	msql "github.com/discuitnet/discuit/internal/sql"
 	"github.com/discuitnet/discuit/internal/uid"
-	"github.com/h2non/bimg"
 	"golang.org/x/exp/slices"
-
-	// Register jpeg and png decoding for images pkg.
-	_ "image/jpeg"
-	_ "image/png"
+	"golang.org/x/image/draw"
 
 	// Register webp decoding for images pkg.
 	_ "golang.org/x/image/webp"
@@ -63,6 +61,7 @@ var (
 	ErrBadURL                 = errors.New("bad image request url")
 	ErrImageFormatUnsupported = errors.New("image format not supported")
 	ErrImageFitUnsupported    = errors.New("invalid image fit")
+	ErrImageTooLarge          = errors.New("image dimensions exceed maximum allowed size")
 )
 
 func registerStore(s store) error {
@@ -114,21 +113,6 @@ func (f ImageFormat) Valid() bool {
 
 func (f ImageFormat) Extension() string {
 	return "." + string(f)
-}
-
-// BIMGType converts f into its matching bimg.ImageType value.
-func (f ImageFormat) BIMGType() (t bimg.ImageType, err error) {
-	switch f {
-	case ImageFormatJPEG:
-		t = bimg.JPEG
-	case ImageFormatWEBP:
-		t = bimg.WEBP
-	case ImageFormatPNG:
-		t = bimg.PNG
-	default:
-		err = ErrImageFormatUnsupported
-	}
-	return
 }
 
 // RGB represents color values of range (0, 255). It implements sql.Scanner and
@@ -332,6 +316,17 @@ func ImageContainSize(imageWidth, imageHeight, boxWidth, boxHeight int) (int, in
 		y = scale * y
 	}
 	return int(x), int(y)
+}
+
+// ImageCoverSize returns the cropped width and height of an image needed to
+// match the aspect ratio of the given box.
+func ImageCoverSize(imageWidth, imageHeight, boxWidth, boxHeight int) (int, int) {
+	x, y := float64(imageWidth), float64(imageHeight)
+	bw, bh := float64(boxWidth), float64(boxHeight)
+	if x/y > bw/bh {
+		return max(1, int(math.Round(y*bw/bh))), imageHeight
+	}
+	return imageWidth, max(1, int(math.Round(x*bh/bw)))
 }
 
 // AverageColor returns the average RGB color of img by averaging the colors of
@@ -699,20 +694,14 @@ func (c *converter) close() {
 	close(c.done)
 }
 
-func convertImage(image []byte, r *request) (_ []byte, err error) {
-	o := bimg.Options{
-		StripMetadata: true,
-		Quality:       bimg.Quality,
-		Crop:          true,
-	}
+const (
+	defaultJPEGQuality = 75
+	maxImageDimension  = 16384
+	maxImagePixels     = 50_000_000
+)
 
-	if r.format != "" {
-		if o.Type, err = r.format.BIMGType(); err != nil {
-			return nil, err
-		}
-	}
-
-	img, err := bimgProcessImage(image, o)
+func convertImage(image []byte, r *request) ([]byte, error) {
+	img, err := processImage(image, r.format)
 	if err != nil {
 		return nil, err
 	}
@@ -723,27 +712,41 @@ func convertImage(image []byte, r *request) (_ []byte, err error) {
 	return resizeImage(img, r.size.Width, r.size.Height, r.fit)
 }
 
-// If width or height is zero the image is returned as it was. If fit is
-// ImageFitCover, bimg's smart crop is used.
-func resizeImage(image []byte, width, height int, fit ImageFit) ([]byte, error) {
+// If width or height is zero the image is returned as it was.
+func resizeImage(data []byte, width, height int, fit ImageFit) ([]byte, error) {
 	if width == 0 || height == 0 {
-		return image, nil
+		return data, nil
 	}
 
-	img := bimg.NewImage(image)
+	src, format, err := decodeImage(data)
+	if err != nil {
+		return nil, err
+	}
+	sb := src.Bounds()
+	srcW, srcH := sb.Dx(), sb.Dy()
+
+	var dst *image.RGBA
+	var cropRect image.Rectangle
 	switch fit {
 	case ImageFitCover:
-		return img.Crop(width, height, bimg.GravityCentre)
+		cw, ch := ImageCoverSize(srcW, srcH, width, height)
+		x0 := sb.Min.X + (srcW-cw)/2
+		y0 := sb.Min.Y + (srcH-ch)/2
+		cropRect = image.Rect(x0, y0, x0+cw, y0+ch)
+		dst = image.NewRGBA(image.Rect(0, 0, width, height))
 	case ImageFitContain:
-		size, err := img.Size()
-		if err != nil {
-			return nil, err
+		w, h := ImageContainSize(srcW, srcH, width, height)
+		if w == srcW && h == srcH {
+			return data, nil
 		}
-		w, h := ImageContainSize(size.Width, size.Height, width, height)
-		return img.ResizeAndCrop(w, h)
+		cropRect = sb
+		dst = image.NewRGBA(image.Rect(0, 0, max(1, w), max(1, h)))
 	default:
 		return nil, errors.New("unknown image fit")
 	}
+
+	draw.CatmullRom.Scale(dst, dst.Bounds(), src, cropRect, draw.Src, nil)
+	return encodeImage(dst, format)
 }
 
 // ImageOptions hold optional arguments to SaveImage.
@@ -794,20 +797,13 @@ func SaveImageTx(ctx context.Context, tx *sql.Tx, storeName string, file []byte,
 	var err error
 	if SkipProcessing {
 		img = file
-		opts.Format = ImageFormat(bimg.DetermineImageTypeName(img))
-		if !opts.Format.Valid() {
+		_, format, err := image.DecodeConfig(bytes.NewReader(img))
+		if err != nil || !ImageFormat(format).Valid() {
 			return uid.ID{}, ErrImageFormatUnsupported
 		}
+		opts.Format = ImageFormat(format)
 	} else {
-		bimgType, err := opts.Format.BIMGType()
-		if err != nil {
-			return uid.ID{}, err
-		}
-		img, err = bimgProcessImage(file, bimg.Options{
-			StripMetadata: true,
-			Quality:       bimg.Quality,
-			Type:          bimgType,
-		})
+		img, err = processImage(file, opts.Format)
 		if err != nil {
 			return uid.ID{}, err
 		}
@@ -817,11 +813,6 @@ func SaveImageTx(ctx context.Context, tx *sql.Tx, storeName string, file []byte,
 	if err != nil {
 		return uid.ID{}, err
 	}
-	size, err := bimg.Size(img)
-	if err != nil {
-		return uid.ID{}, err
-	}
-	width, height := size.Width, size.Height
 
 	store := matchStore(storeName)
 	if store == nil {
@@ -832,6 +823,7 @@ func SaveImageTx(ctx context.Context, tx *sql.Tx, storeName string, file []byte,
 	if err != nil {
 		return uid.ID{}, err
 	}
+	width, height := decodedImg.Bounds().Dx(), decodedImg.Bounds().Dy()
 	averageColor := AverageColor(decodedImg)
 
 	id := uid.New()
@@ -889,12 +881,173 @@ func DeleteImagesTx(ctx context.Context, tx *sql.Tx, db *sql.DB, images ...uid.I
 	return err
 }
 
-func bimgProcessImage(buf []byte, o bimg.Options) ([]byte, error) {
-	img, err := bimg.NewImage(buf).Process(o)
-	if err != nil && err.Error() == "Unsupported image format" {
-		// Hacky error type manipulation because the bimg package doesn't do
-		// this internally.
-		err = ErrImageFormatUnsupported
+func processImage(buf []byte, format ImageFormat) ([]byte, error) {
+	img, srcFormat, err := decodeImage(buf)
+	if err != nil {
+		return nil, err
 	}
-	return img, err
+	if format == "" {
+		format = srcFormat
+	}
+	return encodeImage(img, format)
+}
+
+func decodeImage(buf []byte) (image.Image, ImageFormat, error) {
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(buf))
+	if err != nil {
+		if errors.Is(err, image.ErrFormat) {
+			return nil, "", ErrImageFormatUnsupported
+		}
+		return nil, "", err
+	}
+	if !ImageFormat(format).Valid() {
+		return nil, "", ErrImageFormatUnsupported
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxImageDimension || cfg.Height > maxImageDimension || int64(cfg.Width)*int64(cfg.Height) > maxImagePixels {
+		return nil, "", ErrImageTooLarge
+	}
+
+	img, _, err := image.Decode(bytes.NewReader(buf))
+	if err != nil {
+		if errors.Is(err, image.ErrFormat) {
+			return nil, "", ErrImageFormatUnsupported
+		}
+		return nil, "", err
+	}
+	if ImageFormat(format) == ImageFormatJPEG {
+		if orient := readJPEGOrientation(buf); orient > 1 {
+			img = applyOrientation(img, orient)
+		}
+	}
+	return img, ImageFormat(format), nil
+}
+
+// readJPEGOrientation returns the EXIF orientation tag (1..8) from a JPEG, or 1 if absent/invalid.
+func readJPEGOrientation(data []byte) int {
+	if len(data) < 4 || data[0] != 0xFF || data[1] != 0xD8 {
+		return 1
+	}
+	for i := 2; i+1 < len(data); {
+		if data[i] != 0xFF {
+			return 1
+		}
+		for i < len(data) && data[i] == 0xFF {
+			i++
+		}
+		if i >= len(data) {
+			return 1
+		}
+		marker := data[i]
+		i++
+		if marker == 0xDA || marker == 0xD9 {
+			return 1
+		}
+		if marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7) {
+			continue
+		}
+		if i+2 > len(data) {
+			return 1
+		}
+		segLen := int(binary.BigEndian.Uint16(data[i : i+2]))
+		if segLen < 2 || i+segLen > len(data) {
+			return 1
+		}
+		if marker == 0xE1 && segLen >= 16 && bytes.Equal(data[i+2:i+8], []byte("Exif\x00\x00")) {
+			return parseTIFFOrientation(data[i+8 : i+segLen])
+		}
+		i += segLen
+	}
+	return 1
+}
+
+func parseTIFFOrientation(tiff []byte) int {
+	if len(tiff) < 8 {
+		return 1
+	}
+	var bo binary.ByteOrder
+	switch string(tiff[:2]) {
+	case "II":
+		bo = binary.LittleEndian
+	case "MM":
+		bo = binary.BigEndian
+	default:
+		return 1
+	}
+	if bo.Uint16(tiff[2:4]) != 42 {
+		return 1
+	}
+	ifdOff := uint64(bo.Uint32(tiff[4:8]))
+	if ifdOff < 8 || ifdOff+2 > uint64(len(tiff)) {
+		return 1
+	}
+	n := int(bo.Uint16(tiff[ifdOff : ifdOff+2]))
+	for j := 0; j < n; j++ {
+		off := int(ifdOff) + 2 + j*12
+		if off < 0 || off+12 > len(tiff) {
+			return 1
+		}
+		if bo.Uint16(tiff[off:off+2]) == 0x0112 {
+			if v := int(bo.Uint16(tiff[off+8 : off+10])); v >= 1 && v <= 8 {
+				return v
+			}
+			return 1
+		}
+	}
+	return 1
+}
+
+func applyOrientation(src image.Image, orient int) image.Image {
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	dstW, dstH := w, h
+	if orient >= 5 && orient <= 8 {
+		dstW, dstH = h, w
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			c := src.At(b.Min.X+x, b.Min.Y+y)
+			switch orient {
+			case 2:
+				dst.Set(w-1-x, y, c)
+			case 3:
+				dst.Set(w-1-x, h-1-y, c)
+			case 4:
+				dst.Set(x, h-1-y, c)
+			case 5:
+				dst.Set(y, x, c)
+			case 6:
+				dst.Set(h-1-y, x, c)
+			case 7:
+				dst.Set(h-1-y, w-1-x, c)
+			case 8:
+				dst.Set(y, w-1-x, c)
+			}
+		}
+	}
+	return dst
+}
+
+func encodeImage(img image.Image, format ImageFormat) ([]byte, error) {
+	var buf bytes.Buffer
+	switch format {
+	case ImageFormatJPEG:
+		if o, ok := img.(interface{ Opaque() bool }); !ok || !o.Opaque() {
+			b := img.Bounds()
+			flat := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+			draw.Draw(flat, flat.Bounds(), image.White, image.Point{}, draw.Src)
+			draw.Draw(flat, flat.Bounds(), img, b.Min, draw.Over)
+			img = flat
+		}
+		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: defaultJPEGQuality}); err != nil {
+			return nil, err
+		}
+	case ImageFormatPNG:
+		if err := png.Encode(&buf, img); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, ErrImageFormatUnsupported
+	}
+	return buf.Bytes(), nil
 }

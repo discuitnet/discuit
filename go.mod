@@ -8,7 +8,6 @@ require (
 	github.com/golang-migrate/migrate/v4 v4.15.1
 	github.com/gomodule/redigo v1.8.4
 	github.com/gorilla/mux v1.8.0
-	github.com/h2non/bimg v1.1.5
 	golang.org/x/crypto v0.11.0
 	golang.org/x/exp v0.0.0-20230522175609-2e198f4a06a1
 	golang.org/x/image v0.0.0-20210216034530-4410531fe030
