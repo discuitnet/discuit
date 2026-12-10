@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/jpeg"
 	"image/png"
 	"log"
 	"math"
@@ -27,6 +26,7 @@ import (
 
 	msql "github.com/discuitnet/discuit/internal/sql"
 	"github.com/discuitnet/discuit/internal/uid"
+	"github.com/gen2brain/jpegn"
 	"golang.org/x/exp/slices"
 	"golang.org/x/image/draw"
 
@@ -1016,7 +1016,12 @@ func decodeImage(buf []byte) (image.Image, ImageFormat, error) {
 		return nil, "", ErrImageTooLarge
 	}
 
-	img, _, err := image.Decode(bytes.NewReader(buf))
+	var img image.Image
+	if ImageFormat(format) == ImageFormatJPEG {
+		img, err = jpegn.Decode(bytes.NewReader(buf))
+	} else {
+		img, _, err = image.Decode(bytes.NewReader(buf))
+	}
 	if err != nil {
 		if errors.Is(err, image.ErrFormat) {
 			return nil, "", ErrImageFormatUnsupported
@@ -1148,7 +1153,7 @@ func encodeImage(img image.Image, format ImageFormat) ([]byte, error) {
 			draw.Draw(flat, flat.Bounds(), img, b.Min, draw.Over)
 			img = flat
 		}
-		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: defaultJPEGQuality}); err != nil {
+		if err := jpegn.Encode(&buf, img, &jpegn.EncodeOptions{Quality: defaultJPEGQuality}); err != nil {
 			return nil, err
 		}
 	case ImageFormatPNG:

@@ -7,13 +7,13 @@ import (
 	"hash/crc32"
 	"image"
 	"image/color"
-	"image/jpeg"
 	"image/png"
 	"net/url"
 	"reflect"
 	"testing"
 
 	"github.com/discuitnet/discuit/internal/uid"
+	"github.com/gen2brain/jpegn"
 )
 
 func init() {
@@ -235,7 +235,7 @@ func TestConvertImage(t *testing.T) {
 func buildEXIFJPEG(t *testing.T, w, h int, bo binary.ByteOrder, orient uint16) []byte {
 	t.Helper()
 	var raw bytes.Buffer
-	if err := jpeg.Encode(&raw, image.NewRGBA(image.Rect(0, 0, w, h)), nil); err != nil {
+	if err := jpegn.Encode(&raw, image.NewRGBA(image.Rect(0, 0, w, h)), nil); err != nil {
 		t.Fatalf("jpeg.Encode: %v", err)
 	}
 	var tiff bytes.Buffer
@@ -279,9 +279,9 @@ func TestReadJPEGOrientation(t *testing.T) {
 		{},
 		{0xFF, 0xD8},
 		{0x00, 0x00, 0x00, 0x00},
-		{0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x01},                         // segLen < 2
-		{0xFF, 0xD8, 0xFF, 0xE1, 0xFF, 0xFF, 'E', 'x', 'i', 'f'},     // segLen past EOF
-		buildEXIFJPEG(t, 20, 10, binary.BigEndian, 9),                // invalid orientation value
+		{0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x01}, // segLen < 2
+		{0xFF, 0xD8, 0xFF, 0xE1, 0xFF, 0xFF, 'E', 'x', 'i', 'f'},                                                // segLen past EOF
+		buildEXIFJPEG(t, 20, 10, binary.BigEndian, 9),                                                           // invalid orientation value
 		{0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x10, 'E', 'x', 'i', 'f', 0, 0, 'M', 'M', 0, 42, 0xFF, 0xFF, 0xFF, 0xFF}, // OOB IFD offset
 	}
 	for i, data := range malformed {
