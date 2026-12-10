@@ -700,28 +700,32 @@ const (
 	maxImagePixels     = 50_000_000
 )
 
-func convertImage(image []byte, r *request) ([]byte, error) {
-	img, err := processImage(image, r.format)
+func convertImage(data []byte, r *request) ([]byte, error) {
+	img, format, err := decodeImage(data)
 	if err != nil {
 		return nil, err
 	}
-
-	if r.size.Zero() {
-		return img, nil
+	if r.format != "" {
+		format = r.format
 	}
-	return resizeImage(img, r.size.Width, r.size.Height, r.fit)
+	if format != ImageFormatJPEG && format != ImageFormatPNG {
+		return nil, ErrImageFormatUnsupported
+	}
+	if !r.size.Zero() {
+		img, err = resizeImage(img, r.size.Width, r.size.Height, r.fit)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return encodeImage(img, format)
 }
 
 // If width or height is zero the image is returned as it was.
-func resizeImage(data []byte, width, height int, fit ImageFit) ([]byte, error) {
+func resizeImage(src image.Image, width, height int, fit ImageFit) (image.Image, error) {
 	if width == 0 || height == 0 {
-		return data, nil
+		return src, nil
 	}
 
-	src, format, err := decodeImage(data)
-	if err != nil {
-		return nil, err
-	}
 	sb := src.Bounds()
 	srcW, srcH := sb.Dx(), sb.Dy()
 
@@ -737,7 +741,7 @@ func resizeImage(data []byte, width, height int, fit ImageFit) ([]byte, error) {
 	case ImageFitContain:
 		w, h := ImageContainSize(srcW, srcH, width, height)
 		if w == srcW && h == srcH {
-			return data, nil
+			return src, nil
 		}
 		cropRect = sb
 		dst = image.NewRGBA(image.Rect(0, 0, max(1, w), max(1, h)))
@@ -746,7 +750,7 @@ func resizeImage(data []byte, width, height int, fit ImageFit) ([]byte, error) {
 	}
 
 	scaleImage(dst, src, cropRect)
-	return encodeImage(dst, format)
+	return dst, nil
 }
 
 type sampleWindow struct {
@@ -903,6 +907,7 @@ func SaveImageTx(ctx context.Context, tx *sql.Tx, storeName string, file []byte,
 	}
 
 	var img []byte
+	var decodedImg image.Image
 	var err error
 	if SkipProcessing {
 		img = file
@@ -911,16 +916,45 @@ func SaveImageTx(ctx context.Context, tx *sql.Tx, storeName string, file []byte,
 			return uid.ID{}, ErrImageFormatUnsupported
 		}
 		opts.Format = ImageFormat(format)
-	} else {
-		img, err = processImage(file, opts.Format)
+
+		decodedImg, _, err = decodeImage(img)
 		if err != nil {
 			return uid.ID{}, err
 		}
-	}
-
-	img, err = resizeImage(img, opts.Width, opts.Height, opts.Fit)
-	if err != nil {
-		return uid.ID{}, err
+		if opts.Width != 0 && opts.Height != 0 {
+			resized, err := resizeImage(decodedImg, opts.Width, opts.Height, opts.Fit)
+			if err != nil {
+				return uid.ID{}, err
+			}
+			if resized != decodedImg {
+				decodedImg = resized
+				img, err = encodeImage(decodedImg, opts.Format)
+				if err != nil {
+					return uid.ID{}, err
+				}
+			}
+		}
+	} else {
+		var srcFormat ImageFormat
+		decodedImg, srcFormat, err = decodeImage(file)
+		if err != nil {
+			return uid.ID{}, err
+		}
+		format := opts.Format
+		if format == "" {
+			format = srcFormat
+		}
+		if format != ImageFormatJPEG && format != ImageFormatPNG {
+			return uid.ID{}, ErrImageFormatUnsupported
+		}
+		decodedImg, err = resizeImage(decodedImg, opts.Width, opts.Height, opts.Fit)
+		if err != nil {
+			return uid.ID{}, err
+		}
+		img, err = encodeImage(decodedImg, format)
+		if err != nil {
+			return uid.ID{}, err
+		}
 	}
 
 	store := matchStore(storeName)
@@ -928,10 +962,6 @@ func SaveImageTx(ctx context.Context, tx *sql.Tx, storeName string, file []byte,
 		return uid.ID{}, ErrStoreNotRegistered
 	}
 
-	decodedImg, _, err := image.Decode(bytes.NewBuffer(img))
-	if err != nil {
-		return uid.ID{}, err
-	}
 	width, height := decodedImg.Bounds().Dx(), decodedImg.Bounds().Dy()
 	averageColor := AverageColor(decodedImg)
 
@@ -988,17 +1018,6 @@ func DeleteImagesTx(ctx context.Context, tx *sql.Tx, db *sql.DB, images ...uid.I
 
 	_, err = tx.ExecContext(ctx, fmt.Sprintf("DELETE FROM images WHERE id IN %s", msql.InClauseQuestionMarks(len(images))), args...)
 	return err
-}
-
-func processImage(buf []byte, format ImageFormat) ([]byte, error) {
-	img, srcFormat, err := decodeImage(buf)
-	if err != nil {
-		return nil, err
-	}
-	if format == "" {
-		format = srcFormat
-	}
-	return encodeImage(img, format)
 }
 
 func decodeImage(buf []byte) (image.Image, ImageFormat, error) {
