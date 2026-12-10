@@ -16,7 +16,7 @@ Built with:
 
 To setup a development environment of Discuit on your local computer:
 
-1.  Install Go (1.21 or higher) by following the instructions at
+1.  Install Go (1.24 or higher) by following the instructions at
     [go.dev.](https://go.dev/doc/install)
 1.  Install MariaDB (11.3 or higher), Redis, pnpm. On Ubuntu, for
     instance, you might have to run the following commands:
@@ -49,9 +49,6 @@ To setup a development environment of Discuit on your local computer:
     exit;
     ```
 
-1.  Discuit uses `libvips` for fast image transformations. Make sure it's
-    installed on your computer. On Ubuntu you can install it with:
-    `sudo apt install libvips-dev`.
 1.  Clone this repository:
 
     ```shell
@@ -98,11 +95,11 @@ Note: Do not install the discuit binary using `go install` or move it somewhere 
 
    > **Note**: The following command while having a persistent database, the included config.yaml file is not. You will need to mount the file to the container if you want to persist the configuration.
 
-  > **Note**: Discuit runs on port 8080 inside the container, so the 8080 outside the container doesn't matter, so long as it maps to 8080 on the inside.
+> **Note**: Discuit runs on port 8080 inside the container, so the 8080 outside the container doesn't matter, so long as it maps to 8080 on the inside.
 
-   ```shell
-   docker run -d --name discuit -v discuit-db:/var/lib/mysql -v discuit-redis:/var/lib/redis -v discuit-images:/app/images -p 8080:8080 discuit
-   ```
+```shell
+docker run -d --name discuit -v discuit-db:/var/lib/mysql -v discuit-redis:/var/lib/redis -v discuit-images:/app/images -p 8080:8080 discuit
+```
 
 3. **Accessing Discuit**: After the container starts, you can access Discuit by navigating to `http://localhost:8080` on your web browser, or to the specific port if you customized the port mapping.
 

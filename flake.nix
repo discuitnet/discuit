@@ -17,20 +17,12 @@
       let
         pkgs = import nixpkgs { inherit system; };
 
-        # Native libraries that need to be on LD_LIBRARY_PATH at runtime
-        # (e.g. libvips, which the Go vips bindings dlopen/link against)
-        libraries = with pkgs; [
-          vips
-        ];
-
         packages = pkgs: (with pkgs; [
           go_latest
           nodejs_26
           pnpm
           mariadb
           redis
-          vips
-          pkg-config
           typescript
           vitejs
 
@@ -45,8 +37,6 @@
           targetPkgs = packages;
 
           profile = ''
-            export LD_LIBRARY_PATH=${pkgs.lib.makeLibraryPath libraries}:$LD_LIBRARY_PATH
-
             # start mariadb
             export MYSQL_UNIX_PORT=$PWD/.mysql/mysql.sock
             export MYSQL_TCP_PORT=3306

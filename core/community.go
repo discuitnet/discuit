@@ -515,6 +515,9 @@ func (c *Community) UpdateProPic(ctx context.Context, db *sql.DB, image []byte) 
 			Fit:    images.ImageFitContain,
 		})
 		if err != nil {
+			if err == images.ErrImageTooLarge {
+				return errImageTooLarge
+			}
 			return fmt.Errorf("fail to save community profile picture: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE communities SET pro_pic_2 = ? WHERE id = ?", imageID, c.ID); err != nil {
@@ -581,6 +584,9 @@ func (c *Community) UpdateBannerImage(ctx context.Context, db *sql.DB, image []b
 			Fit:    images.ImageFitContain,
 		})
 		if err != nil {
+			if err == images.ErrImageTooLarge {
+				return errImageTooLarge
+			}
 			return fmt.Errorf("fail to save banner image: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE communities SET banner_image_2 = ? WHERE id = ?", imageID, c.ID); err != nil {

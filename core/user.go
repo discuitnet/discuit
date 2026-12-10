@@ -1068,6 +1068,9 @@ func (u *User) UpdateProPic(ctx context.Context, db *sql.DB, image []byte) error
 			Fit:    images.ImageFitContain,
 		})
 		if err != nil {
+			if err == images.ErrImageTooLarge {
+				return errImageTooLarge
+			}
 			return fmt.Errorf("fail to save user pro pic: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE users SET pro_pic = ? WHERE id = ?", imageID, u.ID); err != nil {
