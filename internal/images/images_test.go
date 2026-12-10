@@ -339,3 +339,50 @@ func TestDecodeImageMaxDimensions(t *testing.T) {
 		}
 	}
 }
+
+func TestScaleImage(t *testing.T) {
+	// 1. Solid NRGBA with 50% alpha -> premultiplied RGBA should average accurately.
+	nrgba := image.NewNRGBA(image.Rect(0, 0, 100, 75))
+	for y := 0; y < 75; y++ {
+		for x := 0; x < 100; x++ {
+			nrgba.SetNRGBA(x, y, color.NRGBA{R: 200, G: 100, B: 50, A: 128})
+		}
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, 33, 25))
+	scaleImage(dst, nrgba, nrgba.Bounds())
+	got := dst.RGBAAt(16, 12)
+	// Premultiplied: 200*128/255 ≈ 100, 100*128/255 ≈ 50, 50*128/255 ≈ 25, A = 128.
+	if got.R < 98 || got.R > 102 || got.G < 48 || got.G > 52 || got.B < 23 || got.B > 27 || got.A < 126 || got.A > 130 {
+		t.Errorf("NRGBA downscale got %+v, want ~{100 50 25 128}", got)
+	}
+
+	// 2. Cropped downscale on RGBA: left half red, right half green; crop right half only.
+	rgba := image.NewRGBA(image.Rect(0, 0, 100, 100))
+	for y := 0; y < 100; y++ {
+		for x := 0; x < 100; x++ {
+			if x < 50 {
+				rgba.SetRGBA(x, y, color.RGBA{R: 255, A: 255})
+			} else {
+				rgba.SetRGBA(x, y, color.RGBA{G: 255, A: 255})
+			}
+		}
+	}
+	dstCrop := image.NewRGBA(image.Rect(0, 0, 17, 17))
+	scaleImage(dstCrop, rgba, image.Rect(50, 0, 100, 100))
+	if c := dstCrop.RGBAAt(0, 0); c.R != 0 || c.G != 255 || c.A != 255 {
+		t.Errorf("cropped RGBA downscale leaked red: got %+v", c)
+	}
+
+	// 3. Upscale fallback (ApproxBiLinear).
+	small := image.NewRGBA(image.Rect(0, 0, 10, 10))
+	for y := 0; y < 10; y++ {
+		for x := 0; x < 10; x++ {
+			small.SetRGBA(x, y, color.RGBA{B: 200, A: 255})
+		}
+	}
+	dstUp := image.NewRGBA(image.Rect(0, 0, 30, 30))
+	scaleImage(dstUp, small, small.Bounds())
+	if c := dstUp.RGBAAt(15, 15); c.B != 200 || c.A != 255 {
+		t.Errorf("upscale got %+v, want {0 0 200 255}", c)
+	}
+}

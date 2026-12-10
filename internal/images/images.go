@@ -745,8 +745,117 @@ func resizeImage(data []byte, width, height int, fit ImageFit) ([]byte, error) {
 		return nil, errors.New("unknown image fit")
 	}
 
-	draw.CatmullRom.Scale(dst, dst.Bounds(), src, cropRect, draw.Src, nil)
+	scaleImage(dst, src, cropRect)
 	return encodeImage(dst, format)
+}
+
+type sampleWindow struct {
+	start   int
+	weights []float32
+}
+
+func catmullRom(t float64) float64 {
+	t = math.Abs(t)
+	switch {
+	case t >= 2:
+		return 0
+	case t < 1:
+		return (1.5*t-2.5)*t*t + 1
+	default:
+		return ((-0.5*t+2.5)*t-4)*t + 2
+	}
+}
+
+func buildCatmullRomWindows(srcLen, dstLen int) (windows []sampleWindow, maxWindow int) {
+	scale := float64(srcLen) / float64(dstLen)
+	halfWidth, filterScale := 2.0, 1.0
+	if scale > 1 {
+		halfWidth *= scale
+		filterScale = 1.0 / scale
+	}
+
+	windows = make([]sampleWindow, dstLen)
+	allWeights := make([]float32, 0, dstLen*(int(math.Ceil(2*halfWidth))+2))
+
+	for dstPos := range windows {
+		center := (float64(dstPos)+0.5)*scale - 0.5
+		left := max(0, int(math.Floor(center-halfWidth)))
+		right := min(srcLen, int(math.Ceil(center+halfWidth)))
+		weightsStart := len(allWeights)
+
+		var weightSum float64
+		for srcPos := left; srcPos < right; srcPos++ {
+			weight := catmullRom((center - float64(srcPos)) * filterScale)
+			allWeights = append(allWeights, float32(weight))
+			weightSum += weight
+		}
+		windowWeights := allWeights[weightsStart:]
+		if weightSum != 0 {
+			invWeightSum := float32(1.0 / weightSum)
+			for i := range windowWeights {
+				windowWeights[i] *= invWeightSum
+			}
+		}
+
+		windows[dstPos] = sampleWindow{start: left, weights: windowWeights}
+		maxWindow = max(maxWindow, len(windowWeights))
+	}
+	return windows, maxWindow
+}
+
+// scaleImage scales the image using a custom Catmull-Rom filter. It uses a
+// small row-window ring buffer that allows the Catmull-Rom filter to build the
+// output row-by-row.
+func scaleImage(dst *image.RGBA, src image.Image, cropRect image.Rectangle) {
+	dstWidth, dstHeight := dst.Bounds().Dx(), dst.Bounds().Dy()
+	srcWidth, srcHeight := cropRect.Dx(), cropRect.Dy()
+
+	xWindows, _ := buildCatmullRomWindows(srcWidth, dstWidth)
+	yWindows, maxVerticalWindow := buildCatmullRomWindows(srcHeight, dstHeight)
+
+	windowRows := max(1, maxVerticalWindow)
+	rowLen := dstWidth * 4
+	rowBuffer := make([]float32, windowRows*rowLen)
+	blendedRow := make([]float32, rowLen)
+	srcScanline := image.NewRGBA(image.Rect(0, 0, srcWidth, 1))
+
+	nextSrcRow := 0
+	for dstY, yWin := range yWindows {
+		for ; nextSrcRow < yWin.start+len(yWin.weights); nextSrcRow++ {
+			draw.Draw(srcScanline, srcScanline.Bounds(), src, image.Pt(cropRect.Min.X, cropRect.Min.Y+nextSrcRow), draw.Src)
+			ringOffset := (nextSrcRow % windowRows) * rowLen
+			scaledRow := rowBuffer[ringOffset : ringOffset+rowLen]
+			for dstX, xWin := range xWindows {
+				var r, g, b, a float32
+				srcStart := xWin.start * 4
+				for i, weight := range xWin.weights {
+					srcOffset := srcStart + i*4
+					r += float32(srcScanline.Pix[srcOffset+0]) * weight
+					g += float32(srcScanline.Pix[srcOffset+1]) * weight
+					b += float32(srcScanline.Pix[srcOffset+2]) * weight
+					a += float32(srcScanline.Pix[srcOffset+3]) * weight
+				}
+				dstOffset := dstX * 4
+				scaledRow[dstOffset+0] = r
+				scaledRow[dstOffset+1] = g
+				scaledRow[dstOffset+2] = b
+				scaledRow[dstOffset+3] = a
+			}
+		}
+
+		clear(blendedRow)
+		for i, weight := range yWin.weights {
+			ringOffset := ((yWin.start + i) % windowRows) * rowLen
+			for ch, val := range rowBuffer[ringOffset : ringOffset+rowLen] {
+				blendedRow[ch] += val * weight
+			}
+		}
+
+		dstRow := dst.Pix[dstY*dst.Stride : dstY*dst.Stride+rowLen]
+		for ch, val := range blendedRow {
+			dstRow[ch] = uint8(min(255, max(0, val+0.5)))
+		}
+	}
 }
 
 // ImageOptions hold optional arguments to SaveImage.
