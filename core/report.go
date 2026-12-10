@@ -257,7 +257,7 @@ func (r *Report) Delete(ctx context.Context, db *sql.DB, mod uid.ID) error {
 	return err
 }
 
-// GetReports retrives user submitted reports in community. The results are paginated.
+// GetReports retrieves user submitted reports in community. The results are paginated.
 func GetReports(ctx context.Context, db *sql.DB, community uid.ID, t ReportType, limit, page int) ([]*Report, error) {
 	query := msql.BuildSelectQuery("reports", selectReportCols, selectReportJoins, "WHERE reports.community_id = ?")
 	if t != ReportTypeAll {
@@ -332,4 +332,36 @@ func RemoveAllReportsOfPost(ctx context.Context, db *sql.DB, post uid.ID) error 
 func RemoveAllReportsOfComment(ctx context.Context, db *sql.DB, comment uid.ID) error {
 	_, err := db.ExecContext(ctx, "DELETE FROM reports WHERE target_id = ? AND report_type = ?", comment, ReportTypeComment)
 	return err
+}
+
+// Get reports from all communities for administrative purposes, so it's not necessary for an admin to loop through all communities.
+func GetSiteReports(ctx context.Context, db *sql.DB, next, limit int) ([]*Report, int, error) {
+	query := msql.BuildSelectQuery("reports", selectReportCols, selectReportJoins, "WHERE reports.id >= ? ORDER BY id LIMIT ?")
+	var rows *sql.Rows
+	var err error
+	rows, err = db.QueryContext(ctx, query, next, limit)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	reports, err := scanReports(db, rows)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, 0, nil
+		}
+
+		return nil, 0, err
+	}
+	for _, r := range reports {
+		if err = r.FetchTarget(ctx, db); err != nil {
+			return nil, 0, errors.New("couldn't fetch report target: " + err.Error())
+		}
+	}
+	nextNext := 0
+	// return a zero-value for the next cursor if fewer than limit records were found
+	if 0 < len(reports) && len(reports) >= limit {
+		nextNext = reports[len(reports)-1].ID + 1
+	}
+
+	return reports, nextNext, nil
 }
