@@ -1,0 +1,1 @@
+drop table if exists posts_comments_edited;

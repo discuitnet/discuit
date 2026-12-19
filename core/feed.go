@@ -979,3 +979,92 @@ func getCommentsPostTitles(ctx context.Context, db *sql.DB, comments []*Comment,
 
 	return nil
 }
+
+// EditedFeedItem is a post or a comment which has been edited.
+type EditedFeedItem struct {
+	// Item is either a post or a comment.
+	Item any `json:"item"`
+	// Type is Item's type.
+	Type ContentType `json:"type"`
+}
+
+// EditedFeedResultSet holds the edited feed's items.
+type EditedFeedResultSet struct {
+	Items []EditedFeedItem `json:"items"`
+	Next  *string          `json:"next"`
+}
+
+func GetEditedFeed(ctx context.Context, db *sql.DB, viewer *uid.ID, limit int, timeCursor int64, idCursor int64) (*FeedResultSet, error) {
+	/////////////// cannot reuse idCursor for both posts and comments: the ids are different? might be reused?
+	/////////////// between the two different tables... e.g., id 1 is in both the comments and posts tables, both
+	/////////////// edited at the same time
+	/////////////// add edited_at column to posts_comments and only populate if edited?
+	/////////////// new table posts_comments_edited? would have to remove records if something's deleted
+	query := `SELECT id, target_type, target_id, edited_at
+				FROM posts_comments_edited
+				WHERE (edited_at < ? OR (edited_at = ? AND id < ?))
+				ORDER BY edited_at DESC, id DESC LIMIT ?`
+	args := []any{timeCursor, idCursor, limit + 1}
+
+	for _, target := range []struct {
+		table string
+		kind  ContentType
+	}{{"posts", ContentTypePost}, {"comments", ContentTypeComment}} {
+		query += fmt.Sprintf(` 
+
+		)`, target.table)
+		args = append(args, target.kind, *viewer, *viewer)
+	}
+
+	var rows *sql.Rows
+	var err error
+	rows, err = db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+
+	/////////////////////////////////////// populate post/comment data, modelled on lists code
+
+	posts, err := scanPosts(ctx, db, rows, nil)
+	if err != nil {
+		if err == errPostNotFound {
+			return &FeedResultSet{}, nil
+		}
+		return nil, err
+	}
+
+	nextNext := strconv.FormatInt(posts[len(posts)-1].EditedAt.Time.UnixNano(), 10) + "." + posts[len(posts)-1].ID.String()
+	return &FeedResultSet{
+		Posts: posts,
+		Next:  nextNext,
+	}, nil
+}
+
+// !!! fetch limit + 1 to get the cursor to act like the other server code?
+// deliberate decision not to read from posts_comments--safer in case later code updates forgets
+// feed is meant to be public, and deletion flags are more obviously on the post/comment tables
+// relying on posts_comments flag could result in accidental leakage of deleted data
+// can rewrite to use posts_comments if desired
+// pass in nil viewer to scan calls so ghosts are not revealed
+// add edited_at field to posts_comments?
+
+// would need to add another sort variable: is post_or_comment
+/*
+SELECT id, target_type, target_id, created_at
+  FROM list_items
+  WHERE list_id = ? AND
+        NOT EXISTS ( // checking not muted disc/user
+				SELECT 1 FROM posts AS target
+				WHERE list_items.target_type = ? AND target.id = list_items.target_id
+				AND EXISTS (SELECT 1 FROM lists WHERE lists.id = list_items.list_id AND lists.public = TRUE)
+				AND (target.user_id IN (SELECT muted_user_id FROM muted_users WHERE user_id = ?)
+				OR target.community_id IN (SELECT community_id FROM muted_communities WHERE user_id = ?))
+		) AND NOT EXISTS (
+				SELECT 1 FROM comments AS target
+				WHERE list_items.target_type = ? AND target.id = list_items.target_id
+				AND EXISTS (SELECT 1 FROM lists WHERE lists.id = list_items.list_id AND lists.public = TRUE)
+				AND (target.user_id IN (SELECT muted_user_id FROM muted_users WHERE user_id = ?)
+				OR target.community_id IN (SELECT community_id FROM muted_communities WHERE user_id = ?))
+		) ORDER BY created_at DESC LIMIT 11*/
+
+// sql up/down init done correctly?

@@ -126,30 +126,6 @@ func (s *Server) adminActions(w *responseWriter, r *request) error {
 	return w.writeString(`{"success:":true}`)
 }
 
-func (s *Server) getComments(w *responseWriter, r *request) error {
-	_, err := getLoggedInAdmin(s.db, r)
-	if err != nil {
-		return err
-	}
-
-	var nextPtr *string
-	if next := r.urlQueryParamsValue("next"); next != "" {
-		nextPtr = &next
-	}
-
-	comments, nextNext, err := core.GetSiteComments(r.ctx, s.db, 100, nextPtr, r.viewer)
-	if err != nil {
-		return err
-	}
-
-	res := struct {
-		Comments []*core.Comment `json:"comments"`
-		Next     *string         `json:"next"`
-	}{comments, nextNext}
-
-	return w.writeJSON(res)
-}
-
 func (s *Server) getUsers(w *responseWriter, r *request) error {
 	_, err := getLoggedInAdmin(s.db, r)
 	if err != nil {
