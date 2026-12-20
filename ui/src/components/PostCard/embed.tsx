@@ -85,7 +85,9 @@ const YoutubeEmbed = ({ url }: { url: string }) => {
     additionalParams = `?start=${timestamp}`;
   }
   if (playlist != '') {
-    additionalParams += (additionalParams != '' ? '&' : '?') + `listType=playlist&list=${playlist}`;
+    if (playlist.startsWith('PL')) {
+      additionalParams += (additionalParams != '' ? '&' : '?') + `listType=playlist&list=${playlist}`;
+    }
   }
 
   return (
