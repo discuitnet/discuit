@@ -1,13 +1,8 @@
 # Use official Go image for the backend build
-FROM golang:1.21 AS backend-builder
-
-# Install runtime dependencies (libvips)
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    libvips-dev && \
-    apt-get clean && \
-    rm -rf /var/lib/apt/lists/*
+FROM golang:1.24 AS backend-builder
 
 # Set the environment variables for the build
+ENV CGO_ENABLED=0
 ENV GOOS=linux
 ENV GOARCH=arm64
 
@@ -41,8 +36,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # Install runtime dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
     mariadb-server \
-    redis-server \
-    libvips-dev && \
+    redis-server && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
