@@ -152,8 +152,6 @@ func New(db *sql.DB, conf *config.Config) (*Server, error) {
 	r.Handle("/api/comments", s.withHandler(s.getComments)).Methods("GET")
 	r.Handle("/api/_commentVote", s.withHandler(s.commentVote)).Methods("POST")
 	r.Handle("/api/edited", s.withHandler(s.getEditedFeed)).Methods("GET")
-	/*	r.Handle("/api/edited_posts", s.withHandler(s.getEditedPostsFeed)).Methods("GET")
-		r.Handle("/api/edited_comments", s.withHandler(s.getEditedCommentsFeed)).Methods("GET")*/
 
 	r.Handle("/api/communities", s.withHandler(s.getCommunities)).Methods("GET")
 	r.Handle("/api/communities", s.withHandler(s.createCommunity)).Methods("POST")

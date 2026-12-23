@@ -990,81 +990,118 @@ type EditedFeedItem struct {
 
 // EditedFeedResultSet holds the edited feed's items.
 type EditedFeedResultSet struct {
-	Items []EditedFeedItem `json:"items"`
-	Next  *string          `json:"next"`
+	Items []*EditedItem `json:"items"`
+	Next  *string       `json:"next"`
 }
 
-func GetEditedFeed(ctx context.Context, db *sql.DB, viewer *uid.ID, limit int, timeCursor int64, idCursor int64) (*FeedResultSet, error) {
+type EditedItem struct {
+	ID         int         `json:"id"`
+	TargetType ContentType `json:"targetType"`
+	TargetID   uid.ID      `json:"targetId"`
+	EditedAt   time.Time   `json:"editedAt"`   // When the list item was created, not the target item.
+	TargetItem any         `json:"targetItem"` // Either a Post or a Comment.
+}
+
+func scanEditedItems(rows *sql.Rows) ([]*EditedItem, error) {
+	defer rows.Close()
+
+	items := []*EditedItem{}
+	for rows.Next() {
+		item := &EditedItem{}
+		err := rows.Scan(
+			&item.ID,
+			&item.TargetType,
+			&item.TargetID,
+			&item.EditedAt,
+		)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return items, nil
+}
+
+func GetEditedFeed(ctx context.Context, db *sql.DB, viewer *uid.ID, limit int, timeCursor int64, idCursor int64) (*EditedFeedResultSet, error) {
 	/////////////// cannot reuse idCursor for both posts and comments: the ids are different? might be reused?
 	/////////////// between the two different tables... e.g., id 1 is in both the comments and posts tables, both
 	/////////////// edited at the same time
 	/////////////// add edited_at column to posts_comments and only populate if edited?
 	/////////////// new table posts_comments_edited? would have to remove records if something's deleted
-	query := `SELECT id, target_type, target_id, edited_at
-				FROM posts_comments_edited
-				WHERE (edited_at < ? OR (edited_at = ? AND id < ?))
-				ORDER BY edited_at DESC, id DESC LIMIT ?`
-	args := []any{timeCursor, idCursor, limit + 1}
-
-	for _, target := range []struct {
-		table string
-		kind  ContentType
-	}{{"posts", ContentTypePost}, {"comments", ContentTypeComment}} {
-		query += fmt.Sprintf(` 
-
-		)`, target.table)
-		args = append(args, target.kind, *viewer, *viewer)
+	///// !!!! conditional: if timeCursor is zero, we're at the start, and don't do the where
+	query := "SELECT id, target_type, target_id, edited_at FROM posts_comments_edited "
+	args := []any{}
+	if timeCursor > 0 {
+		query += "WHERE (edited_at < ? OR (edited_at = ? AND id <= ?)) "
+		timeUnix := time.Unix(0, timeCursor)
+		args = append(args, timeUnix, timeUnix, idCursor)
 	}
-
+	query += "ORDER BY edited_at DESC, id DESC LIMIT ?"
+	args = append(args, limit+1)
 	var rows *sql.Rows
 	var err error
 	rows, err = db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
-
-	/////////////////////////////////////// populate post/comment data, modelled on lists code
-
-	posts, err := scanPosts(ctx, db, rows, nil)
+	items, err := scanEditedItems(rows)
 	if err != nil {
-		if err == errPostNotFound {
-			return &FeedResultSet{}, nil
-		}
 		return nil, err
 	}
 
-	nextNext := strconv.FormatInt(posts[len(posts)-1].EditedAt.Time.UnixNano(), 10) + "." + posts[len(posts)-1].ID.String()
-	return &FeedResultSet{
-		Posts: posts,
-		Next:  nextNext,
-	}, nil
+	// Return the result set.
+	set := &EditedFeedResultSet{}
+	if len(items) > limit {
+		lastItem := items[len(items)-1]
+		set.Next = new(string)
+		*set.Next = strconv.FormatInt(lastItem.EditedAt.UnixNano(), 10) + "." + strconv.FormatInt(int64(lastItem.ID), 10)
+		set.Items = items[:len(items)-1]
+	} else {
+		set.Items = items
+	}
+
+	// Fetch the posts and comments.
+	var (
+		postIDs         = make([]uid.ID, 0, len(set.Items))
+		postItemsMap    = make(map[uid.ID]*EditedItem, len(set.Items))
+		commentIDs      = make([]uid.ID, 0, len(set.Items))
+		commentItemsMap = make(map[uid.ID]*EditedItem, len(set.Items))
+	)
+	for _, item := range set.Items {
+		if item.TargetType == ContentTypePost {
+			postIDs = append(postIDs, item.TargetID)
+			postItemsMap[item.TargetID] = item
+		} else if item.TargetType == ContentTypeComment {
+			commentIDs = append(commentIDs, item.TargetID)
+			commentItemsMap[item.TargetID] = item
+		}
+	}
+
+	posts, err := GetPostsByIDs(ctx, db, viewer, true, postIDs...)
+	if err != nil {
+		return nil, err
+	}
+	for _, post := range posts {
+		postItemsMap[post.ID].TargetItem = post
+	}
+
+	comments, err := GetCommentsByIDs(ctx, db, viewer, commentIDs...)
+	if err != nil {
+		return nil, err
+	}
+	for _, comment := range comments {
+		commentItemsMap[comment.ID].TargetItem = comment
+	}
+	if len(comments) > 0 {
+		if err := getCommentsPostTitles(ctx, db, comments, viewer); err != nil {
+			return nil, err
+		}
+	}
+
+	return set, nil
 }
-
-// !!! fetch limit + 1 to get the cursor to act like the other server code?
-// deliberate decision not to read from posts_comments--safer in case later code updates forgets
-// feed is meant to be public, and deletion flags are more obviously on the post/comment tables
-// relying on posts_comments flag could result in accidental leakage of deleted data
-// can rewrite to use posts_comments if desired
-// pass in nil viewer to scan calls so ghosts are not revealed
-// add edited_at field to posts_comments?
-
-// would need to add another sort variable: is post_or_comment
-/*
-SELECT id, target_type, target_id, created_at
-  FROM list_items
-  WHERE list_id = ? AND
-        NOT EXISTS ( // checking not muted disc/user
-				SELECT 1 FROM posts AS target
-				WHERE list_items.target_type = ? AND target.id = list_items.target_id
-				AND EXISTS (SELECT 1 FROM lists WHERE lists.id = list_items.list_id AND lists.public = TRUE)
-				AND (target.user_id IN (SELECT muted_user_id FROM muted_users WHERE user_id = ?)
-				OR target.community_id IN (SELECT community_id FROM muted_communities WHERE user_id = ?))
-		) AND NOT EXISTS (
-				SELECT 1 FROM comments AS target
-				WHERE list_items.target_type = ? AND target.id = list_items.target_id
-				AND EXISTS (SELECT 1 FROM lists WHERE lists.id = list_items.list_id AND lists.public = TRUE)
-				AND (target.user_id IN (SELECT muted_user_id FROM muted_users WHERE user_id = ?)
-				OR target.community_id IN (SELECT community_id FROM muted_communities WHERE user_id = ?))
-		) ORDER BY created_at DESC LIMIT 11*/
-
-// sql up/down init done correctly?

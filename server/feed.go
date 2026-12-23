@@ -211,57 +211,8 @@ func (s *Server) feed(w *responseWriter, r *request) error {
 	return w.writeJSON(set)
 }
 
-/*
-// /api/edited_posts [GET]
-// return a feed of nondeleted posts that have been most recently edited
-// for posts, only interested in the title and text body field, since links and images are not editable
-func (s *Server) getEditedPostsFeed(w *responseWriter, r *request) error {
-	query := r.urlQueryParams()
-	limit, err := getFeedLimit(query, s.config.PaginationLimit, s.config.PaginationLimitMax)
-	if err != nil {
-		return err
-	}
-	var (
-		timeCursor int64
-		idCursor   uid.ID
-	)
-	nextText := query.Get("next")
-	if nextText == "null" || nextText == "undefined" || nextText == "" {
-		nextText = ""
-		timeCursor = 0
-		//idCursor = nil
-	} else {
-		timestamp, textID, _ := strings.Cut(nextText, ".")
-		timeCursor, err = strconv.ParseInt(timestamp, 10, 64)
-		if err != nil {
-			return httperr.NewBadRequest("invalid_cursor", "Invalid edited posts pagination cursor.")
-		}
-
-		idCursor, err = uid.FromString(textID)
-		if err != nil {
-			return httperr.NewBadRequest("invalid_cursor", "Invalid edited posts pagination cursor.")
-		}
-	}
-
-	set, err := core.GetEditedPostsFeed(r.ctx, s.db, r.viewer, limit, timeCursor, &idCursor)
-	if err != nil {
-		return err
-	}
-
-	return w.writeJSON(set)
-}
-
-// /api/edited_comments [GET]
-// return a feed of nondeleted comments that have been most recently edited
-func (s *Server) getEditedCommentsFeed(w *responseWriter, r *request) error {
-	set := 1
-	return w.writeJSON(set)
-}
-*/
-
-// /api/edited_posts [GET]
-// return a feed of nondeleted posts that have been most recently edited
-// for posts, only interested in the title and text body field, since links and images are not editable
+// /api/edited [GET]
+// return a feed of nondeleted posts and comments that have been most recently edited
 func (s *Server) getEditedFeed(w *responseWriter, r *request) error {
 	query := r.urlQueryParams()
 	limit, err := getFeedLimit(query, s.config.PaginationLimit, s.config.PaginationLimitMax)

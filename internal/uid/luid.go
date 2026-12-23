@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"math/rand"
 	"time"
 )
@@ -36,7 +35,6 @@ func New() ID {
 // hex can be any valid hexadecimal number corresponding to len(id) bytes.
 func FromString(hex string) (id ID, err error) {
 	err = id.UnmarshalText([]byte(hex))
-	log.Println("FromString id", id)
 	return
 }
 

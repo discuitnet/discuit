@@ -485,16 +485,22 @@ func (c *Comment) Save(ctx context.Context, db *sql.DB, user uid.ID) error {
 	if !c.AuthorID.EqualsTo(user) {
 		return errNotAuthor
 	}
-
-	c.Body = utils.TruncateUnicodeString(c.Body, maxCommentBodyLength)
-
 	now := time.Now()
-	query := "UPDATE comments SET body = ?, edited_at = ? WHERE id = ? AND deleted_at IS NULL"
-	_, err := db.ExecContext(ctx, query, c.Body, now, c.ID)
+	err := msql.Transact(ctx, db, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "UPDATE comments SET body = ?, edited_at = ? WHERE id = ? AND deleted_at IS NULL", c.Body, now, c.ID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO posts_comments_edited (target_id, target_type, edited_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE edited_at = ?", c.ID, ContentTypeComment, now, now); err != nil {
+			return err
+		}
+		return nil
+	})
+
 	if err == nil {
 		c.EditedAt.Valid = true
 		c.EditedAt.Time = now
 	}
+
 	return err
 }
 
@@ -549,6 +555,9 @@ func (c *Comment) Delete(ctx context.Context, db *sql.DB, user uid.ID, g UserGro
 			if _, err := tx.ExecContext(ctx, "UPDATE posts_comments SET deleted = true WHERE target_id = ? AND user_id = ?", c.ID, c.AuthorID); err != nil {
 				return err
 			}
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM posts_comments_edited WHERE target_id = ? AND target_type = ?", c.ID, ContentTypeComment); err != nil {
+			return err
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE users SET no_comments = no_comments - 1 WHERE id = ?", c.AuthorID); err != nil {
 			return err

@@ -933,17 +933,26 @@ func (p *Post) Save(ctx context.Context, db *sql.DB, user uid.ID) error {
 	p.truncateTitleAndBody()
 
 	now := time.Now()
-	var args []any
-	query := "UPDATE posts SET title = ?"
-	args = append(args, p.Title)
-	if p.Type == PostTypeText && !p.DeletedContent {
-		query += ", body = ?"
-		args = append(args, p.Body)
-	}
-	query += ", edited_at = ? WHERE id = ?"
-	args = append(args, now, p.ID)
 
-	_, err := db.ExecContext(ctx, query, args...)
+	err := msql.Transact(ctx, db, func(tx *sql.Tx) error {
+		var args []any
+		query := "UPDATE posts SET title = ?"
+		args = append(args, p.Title)
+		if p.Type == PostTypeText && !p.DeletedContent {
+			query += ", body = ?"
+			args = append(args, p.Body)
+		}
+		query += ", edited_at = ? WHERE id = ?;"
+		args = append(args, now, p.ID)
+		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO posts_comments_edited (target_id, target_type, edited_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE edited_at = ?", p.ID, ContentTypePost, now, now); err != nil {
+			return err
+		}
+		return nil
+	})
+
 	if err == nil {
 		p.EditedAt.Valid = true
 		p.EditedAt.Time = now
@@ -1027,6 +1036,10 @@ func (p *Post) Delete(ctx context.Context, db *sql.DB, user uid.ID, g UserGroup,
 			if _, err := tx.ExecContext(ctx, q, true, now, user, g, p.ID); err != nil {
 				return err
 			}
+			q = "DELETE FROM posts_comments_edited WHERE target_id = ? AND target_type = ?"
+			if _, err := tx.ExecContext(ctx, q, p.ID, ContentTypePost); err != nil {
+				return err
+			}
 		}
 
 		if deleteContent {
@@ -1042,9 +1055,12 @@ func (p *Post) Delete(ctx context.Context, db *sql.DB, user uid.ID, g UserGroup,
 				deleted_content_at = ?, 
 				deleted_content_by = ?, 
 				deleted_content_as = ? 
-			WHERE id = ?`, setBody)
-
+			WHERE id = ?;`, setBody)
 			if _, err := tx.ExecContext(ctx, q, now, user, g, p.ID); err != nil {
+				return err
+			}
+			q = "DELETE FROM posts_comments_edited WHERE target_id = ? AND target_type = ?"
+			if _, err := tx.ExecContext(ctx, q, p.ID, ContentTypePost); err != nil {
 				return err
 			}
 
