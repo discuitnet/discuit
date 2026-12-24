@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useDispatch } from 'react-redux';
-import Button from '../../components/Button';
-import DashboardPage from '../../components/Dashboard/DashboardPage';
-import PageLoading from '../../components/PageLoading';
-import SimpleFeed, { SimpleFeedItem } from '../../components/SimpleFeed';
-import { mfetchjson } from '../../helper';
-import { useLoading } from '../../hooks';
-import { Comment } from '../../serverTypes';
-import { snackAlertError } from '../../slices/mainSlice';
-import { MemorizedComment } from '../User/Comment';
-import { AppDispatch } from '../../store';
+import Button from '../components/Button';
+import DashboardPage from '../components/Dashboard/DashboardPage';
+import PageLoading from '../components/PageLoading';
+import SimpleFeed, { SimpleFeedItem } from '../components/SimpleFeed';
+import { mfetchjson } from '../helper';
+import { useLoading } from '../hooks';
+import { Comment } from '../serverTypes';
+import { snackAlertError } from '../slices/mainSlice';
+import { MemorizedComment } from './User/Comment';
+import { AppDispatch } from '../store';
 
 interface SiteCommentsState {
   comments: Comment[] | null;

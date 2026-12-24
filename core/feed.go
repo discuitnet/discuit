@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -990,8 +991,8 @@ type EditedFeedItem struct {
 
 // EditedFeedResultSet holds the edited feed's items.
 type EditedFeedResultSet struct {
-	Items []*EditedItem `json:"items"`
-	Next  *string       `json:"next"`
+	Items []EditedFeedItem `json:"items"`
+	Next  *string          `json:"next"`
 }
 
 type EditedItem struct {
@@ -1049,55 +1050,80 @@ func GetEditedFeed(ctx context.Context, db *sql.DB, viewer *uid.ID, limit int, t
 	if err != nil {
 		return nil, err
 	}
-	items, err := scanEditedItems(rows)
-	if err != nil {
+	/*
+		items, err := scanEditedItems(rows)
+		if err != nil {
+			return nil, err
+		}
+		log.Println("items", items)*/
+
+	var ids []uid.ID
+	var types []ContentType
+	var nextTimeCursor sql.NullTime // save the last item's time/id for the next cursor
+	var nextIdCursor int64
+	for rows.Next() {
+		tId := uid.ID{}
+		var t ContentType
+		if err = rows.Scan(&nextIdCursor, &t, &tId, &nextTimeCursor); err != nil {
+			return nil, err
+		}
+		log.Println("in scanning nextid, nexttime, type, targetid", nextIdCursor, nextTimeCursor, t, tId)
+		ids = append(ids, tId)
+		types = append(types, t)
+	}
+	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-
-	// Return the result set.
-	set := &EditedFeedResultSet{}
-	if len(items) > limit {
-		lastItem := items[len(items)-1]
-		set.Next = new(string)
-		*set.Next = strconv.FormatInt(lastItem.EditedAt.UnixNano(), 10) + "." + strconv.FormatInt(int64(lastItem.ID), 10)
-		set.Items = items[:len(items)-1]
-	} else {
-		set.Items = items
+	log.Println("ids", ids)
+	if len(ids) == 0 {
+		return &EditedFeedResultSet{Items: []EditedFeedItem{}}, nil
 	}
 
-	// Fetch the posts and comments.
+	max := len(ids) - 1
+	if len(ids) < limit+1 {
+		max = len(ids)
+	}
 	var (
-		postIDs         = make([]uid.ID, 0, len(set.Items))
-		postItemsMap    = make(map[uid.ID]*EditedItem, len(set.Items))
-		commentIDs      = make([]uid.ID, 0, len(set.Items))
-		commentItemsMap = make(map[uid.ID]*EditedItem, len(set.Items))
+		set             = &EditedFeedResultSet{Items: make([]EditedFeedItem, max)}
+		postIDs         = make([]uid.ID, 0, max)
+		commentIDs      = make([]uid.ID, 0, max)
+		postItemsMap    = make(map[uid.ID]*EditedFeedItem, max)
+		commentItemsMap = make(map[uid.ID]*EditedFeedItem, max)
 	)
-	for _, item := range set.Items {
-		if item.TargetType == ContentTypePost {
-			postIDs = append(postIDs, item.TargetID)
-			postItemsMap[item.TargetID] = item
-		} else if item.TargetType == ContentTypeComment {
-			commentIDs = append(commentIDs, item.TargetID)
-			commentItemsMap[item.TargetID] = item
+	if len(ids) > max {
+		set.Next = new(string)
+		*set.Next = strconv.FormatInt(nextTimeCursor.Time.UnixNano(), 10) + "." + strconv.FormatInt(nextIdCursor, 10)
+	}
+	for i := 0; i < max; i++ {
+		item := &set.Items[i]
+		item.Type = types[i]
+		if types[i] == ContentTypePost {
+			postIDs = append(postIDs, ids[i])
+			postItemsMap[ids[i]] = item
+		} else if types[i] == ContentTypeComment {
+			commentIDs = append(commentIDs, ids[i])
+			commentItemsMap[ids[i]] = item
 		}
 	}
-
-	posts, err := GetPostsByIDs(ctx, db, viewer, true, postIDs...)
-	if err != nil {
-		return nil, err
+	log.Println("lenpostids", len(postIDs))
+	if len(postIDs) > 0 {
+		posts, err := GetPostsByIDs(ctx, db, viewer, true, postIDs...)
+		if err != nil {
+			return nil, err
+		}
+		for _, post := range posts {
+			postItemsMap[post.ID].Item = post
+		}
 	}
-	for _, post := range posts {
-		postItemsMap[post.ID].TargetItem = post
-	}
-
-	comments, err := GetCommentsByIDs(ctx, db, viewer, commentIDs...)
-	if err != nil {
-		return nil, err
-	}
-	for _, comment := range comments {
-		commentItemsMap[comment.ID].TargetItem = comment
-	}
-	if len(comments) > 0 {
+	log.Println("lencommentids", len(commentIDs))
+	if len(commentIDs) > 0 {
+		comments, err := GetCommentsByIDs(ctx, db, viewer, commentIDs...)
+		if err != nil {
+			return nil, err
+		}
+		for _, comment := range comments {
+			commentItemsMap[comment.ID].Item = comment
+		}
 		if err := getCommentsPostTitles(ctx, db, comments, viewer); err != nil {
 			return nil, err
 		}

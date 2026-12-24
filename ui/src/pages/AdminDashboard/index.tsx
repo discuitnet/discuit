@@ -5,7 +5,7 @@ import { RootState } from '../../store';
 import { SVGComment, SVGCommunities, SVGSettings } from '../../SVGs';
 import Forbidden from '../Forbidden';
 import BasicSiteAnalytics from './BasicSiteAnalytics';
-import Comments from './Comments';
+import Comments from '../Comments';
 import Communities from './Communities';
 import IPBlocks from './IPBlocks';
 import NewCommunityRequests from './NewCommunityRequests';
