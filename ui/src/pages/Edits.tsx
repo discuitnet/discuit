@@ -1,25 +1,20 @@
-/*
-import { useEffect, useState } from 'react';
-import { useDispatch } from 'react-redux';
-import Button from '../components/Button';
-import DashboardPage from '../components/Dashboard/DashboardPage';
+import { useSelector } from 'react-redux';
+import Feed from '../components/Feed';
 import { FeedItem } from '../slices/feedsSlice';
-import PageLoading from '../components/PageLoading';
-import SimpleFeed, { SimpleFeedItem } from '../components/SimpleFeed';
+//import { isInfiniteScrollingDisabled } from './Settings/devicePrefs';
+import { MainState } from '../slices/mainSlice';
+import { MemorizedPostCard } from '../components/PostCard/PostCard';
 import { mfetchjson } from '../helper';
-import { useLoading } from '../hooks';
 import { Comment } from '../serverTypes';
-import { snackAlertError } from '../slices/mainSlice';
-import { MemorizedComment } from './User/Comment';
-import { AppDispatch } from '../store';
+import { RootState } from '../store';
 import { Post } from '../slices/postsSlice';
-import { MemorizedComment } from './Comment';
+import { MemorizedComment } from './User/Comment';
 
-
+/*
 interface SiteEditsState {
   comments: Comment[] | null;
   next: string | null;
-}
+}*/
 
 interface EditFeedAPIResponse {
   items: {
@@ -31,8 +26,19 @@ interface EditFeedAPIResponse {
 
 
 export default function Edits() {
+  const feedId = '/api/edited?limit=3'; // partial endpoint
+  const layout = useSelector<RootState>((state) => state.main.feedLayout) as string;
+  const compact = layout === 'compact';
+  const viewer = useSelector<RootState>((state) => state.main.user) as MainState['user'];
+
+
+  function sleep(time: any) {
+    return new Promise((resolve) => setTimeout(resolve, time));
+  }
+
   const handleFeedFetch = async (next: string | null | undefined = null) => {
-    const feedId = '/api/edited?limit=25'; // partial endpoint
+    await sleep(10000); // Sleep for 2 seconds
+    console.log("handleFeedFetch", next);
     const url = next === null ? feedId : `${feedId}&next=${next}`;
     const res = (await mfetchjson(url)) as EditFeedAPIResponse;
     const items = (res.items || []).map((item) => {
@@ -44,12 +50,29 @@ export default function Edits() {
         const comment = item.item as Comment;
         return new FeedItem(comment, 'comment', comment.id);
       }
-      throw new Error('unknown user-feed item type');
+      throw new Error('unknown edit-feed item type');
     });
+
     return {
       items,
       next: res.next,
     };
+  };
+
+  const handleRenderItem = (item: FeedItem) => {
+    if (item.type === 'post') {
+      return (
+        <MemorizedPostCard
+          initialPost={item.item as Post}
+          disableEmbeds={Boolean(viewer && viewer.embedsOff)}
+          compact={compact}
+          feedItemKey={item.key}
+        />
+      );
+    }
+    if (item.type === 'comment') {
+      return <MemorizedComment comment={item.item as Comment} />;
+    }
   };
 
   return (
@@ -58,10 +81,8 @@ export default function Edits() {
       feedId={feedId}
       onFetch={handleFeedFetch}
       onRenderItem={handleRenderItem}
-      infiniteScrollingDisabled={isInfiniteScrollingDisabled()}
+      infiniteScrollingDisabled={false} //isInfiniteScrollingDisabled()
       compact={compact}
     />
   )
 }
-
-*/

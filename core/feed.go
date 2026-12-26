@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -1003,38 +1002,7 @@ type EditedItem struct {
 	TargetItem any         `json:"targetItem"` // Either a Post or a Comment.
 }
 
-func scanEditedItems(rows *sql.Rows) ([]*EditedItem, error) {
-	defer rows.Close()
-
-	items := []*EditedItem{}
-	for rows.Next() {
-		item := &EditedItem{}
-		err := rows.Scan(
-			&item.ID,
-			&item.TargetType,
-			&item.TargetID,
-			&item.EditedAt,
-		)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	return items, nil
-}
-
 func GetEditedFeed(ctx context.Context, db *sql.DB, viewer *uid.ID, limit int, timeCursor int64, idCursor int64) (*EditedFeedResultSet, error) {
-	/////////////// cannot reuse idCursor for both posts and comments: the ids are different? might be reused?
-	/////////////// between the two different tables... e.g., id 1 is in both the comments and posts tables, both
-	/////////////// edited at the same time
-	/////////////// add edited_at column to posts_comments and only populate if edited?
-	/////////////// new table posts_comments_edited? would have to remove records if something's deleted
-	///// !!!! conditional: if timeCursor is zero, we're at the start, and don't do the where
 	query := "SELECT id, target_type, target_id, edited_at FROM posts_comments_edited "
 	args := []any{}
 	if timeCursor > 0 {
@@ -1050,13 +1018,6 @@ func GetEditedFeed(ctx context.Context, db *sql.DB, viewer *uid.ID, limit int, t
 	if err != nil {
 		return nil, err
 	}
-	/*
-		items, err := scanEditedItems(rows)
-		if err != nil {
-			return nil, err
-		}
-		log.Println("items", items)*/
-
 	var ids []uid.ID
 	var types []ContentType
 	var nextTimeCursor sql.NullTime // save the last item's time/id for the next cursor
@@ -1067,14 +1028,12 @@ func GetEditedFeed(ctx context.Context, db *sql.DB, viewer *uid.ID, limit int, t
 		if err = rows.Scan(&nextIdCursor, &t, &tId, &nextTimeCursor); err != nil {
 			return nil, err
 		}
-		log.Println("in scanning nextid, nexttime, type, targetid", nextIdCursor, nextTimeCursor, t, tId)
 		ids = append(ids, tId)
 		types = append(types, t)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	log.Println("ids", ids)
 	if len(ids) == 0 {
 		return &EditedFeedResultSet{Items: []EditedFeedItem{}}, nil
 	}
@@ -1105,7 +1064,6 @@ func GetEditedFeed(ctx context.Context, db *sql.DB, viewer *uid.ID, limit int, t
 			commentItemsMap[ids[i]] = item
 		}
 	}
-	log.Println("lenpostids", len(postIDs))
 	if len(postIDs) > 0 {
 		posts, err := GetPostsByIDs(ctx, db, viewer, true, postIDs...)
 		if err != nil {
@@ -1115,7 +1073,6 @@ func GetEditedFeed(ctx context.Context, db *sql.DB, viewer *uid.ID, limit int, t
 			postItemsMap[post.ID].Item = post
 		}
 	}
-	log.Println("lencommentids", len(commentIDs))
 	if len(commentIDs) > 0 {
 		comments, err := GetCommentsByIDs(ctx, db, viewer, commentIDs...)
 		if err != nil {
