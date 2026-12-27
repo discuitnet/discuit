@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useDispatch } from 'react-redux';
 import Button from '../components/Button';
-import DashboardPage from '../components/Dashboard/DashboardPage';
 import PageLoading from '../components/PageLoading';
+import Sidebar from '../components/Sidebar';
 import SimpleFeed, { SimpleFeedItem } from '../components/SimpleFeed';
 import { mfetchjson } from '../helper';
 import { useLoading } from '../hooks';
 import { Comment } from '../serverTypes';
 import { snackAlertError } from '../slices/mainSlice';
 import { MemorizedComment } from './User/Comment';
+import PageTitle from '../components/PageTitle';
 import { AppDispatch } from '../store';
 
 interface SiteCommentsState {
@@ -69,12 +70,17 @@ export default function Comments() {
   commentsState.comments!.forEach((comment) => feedItems.push({ item: comment, key: comment.id }));
 
   return (
-    <DashboardPage className="dashboard-page-comments document" title="Comments">
-      <SimpleFeed items={feedItems} onRenderItem={handleRenderItem} />
-      <Button className="is-more-button" loading={feedReloading} onClick={fetchNextItems}>
-        More
-      </Button>
-    </DashboardPage>
+    <div className="page-content page-home wrap page-grid">
+      <PageTitle title="Most recent comments" />
+      <meta name="robots" content="noindex" />
+      <Sidebar />
+      <div className="document dashboard-page-content dashboard-page-comments">
+        <SimpleFeed items={feedItems} onRenderItem={handleRenderItem} />
+          <Button className="is-more-button" loading={feedReloading} onClick={fetchNextItems}>
+            More
+          </Button>
+      </div>
+    </div>
   );
 }
 

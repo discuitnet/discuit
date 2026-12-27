@@ -107,9 +107,10 @@ type Comment struct {
 	ViewerVoted   msql.NullBool `json:"userVoted"`
 	ViewerVotedUp msql.NullBool `json:"userVotedUp"`
 
-	PostTitle     string    `json:"postTitle,omitempty"`
-	PostDeleted   bool      `json:"postDeleted"`
-	PostDeletedAs UserGroup `json:"postDeletedAs,omitempty"`
+	PostTitle      string    `json:"postTitle,omitempty"`
+	PostAuthorName string    `json:"postAuthorName,omitempty"`
+	PostDeleted    bool      `json:"postDeleted"`
+	PostDeletedAs  UserGroup `json:"postDeletedAs,omitempty"`
 }
 
 func buildSelectCommentsQuery(loggedIn bool, where string) string {
@@ -1009,7 +1010,7 @@ func GetSiteComments(ctx context.Context, db *sql.DB, limit int, next *string, v
 		comments = comments[:limit]
 	}
 
-	if err := getCommentsPostTitles(ctx, db, comments, nil); err != nil {
+	if err := getCommentsPostTitlesAndAuthors(ctx, db, comments, viewer); err != nil {
 		return nil, nil, err
 	}
 

@@ -176,6 +176,7 @@ export interface Comment {
   userVoted: boolean | null;
   userVotedUp: boolean | null;
   postTitle?: string;
+  postAuthorName?: string;
   postDeleted: boolean;
   postDeletedAs?: UserGroup;
   locked: boolean;

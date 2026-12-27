@@ -2,10 +2,9 @@ import { useSelector } from 'react-redux';
 import { Route, Routes } from 'react-router';
 import Dashboard from '../../components/Dashboard';
 import { RootState } from '../../store';
-import { SVGComment, SVGCommunities, SVGSettings } from '../../SVGs';
+import { SVGCommunities, SVGSettings } from '../../SVGs';
 import Forbidden from '../Forbidden';
 import BasicSiteAnalytics from './BasicSiteAnalytics';
-import Comments from '../Comments';
 import Communities from './Communities';
 import IPBlocks from './IPBlocks';
 import NewCommunityRequests from './NewCommunityRequests';
@@ -78,7 +77,6 @@ function AdminDashboard() {
       sidebarMenu={[
         { name: 'Settings', to: '/admin', icon: <SVGSettings /> },
         { name: 'Users', to: '/admin/users', icon: SVGUsers },
-        { name: 'Comments', to: '/admin/comments', icon: <SVGComment /> },
         { name: 'Communities', to: '/admin/communities', icon: <SVGCommunities /> },
         { name: 'IP blocks', to: '/admin/ipblocks', icon: SVGIPBlocks },
         { name: 'Analytics', to: '/admin/bss', icon: SVGAnalytics },
@@ -92,7 +90,6 @@ function AdminDashboard() {
       <Routes>
         <Route path="/" element={<Settings />} />
         <Route path="/users" element={<Users />} />
-        <Route path="/comments" element={<Comments />} />
         <Route path="/communities" element={<Communities />} />
         <Route path="/ipblocks" element={<IPBlocks />} />
         <Route path="/bss" element={<BasicSiteAnalytics />} />

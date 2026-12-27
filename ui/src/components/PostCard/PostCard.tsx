@@ -29,6 +29,7 @@ export interface PostCardProps {
   onRemoveFromList?: (postId: string) => void;
   feedItemKey?: string;
   canHideFromFeed?: boolean;
+  showEdited?: boolean;
 }
 
 const PostCard = ({
@@ -42,6 +43,7 @@ const PostCard = ({
   onRemoveFromList,
   feedItemKey,
   canHideFromFeed = false,
+  showEdited = false,
 }: PostCardProps) => {
   const navigate = useNavigate();
 
@@ -194,6 +196,7 @@ const PostCard = ({
             onRemoveFromList={onRemoveFromList}
             compact={compact}
             onHidePost={canHideFromFeed ? handleHidePost : undefined}
+            showEdited={showEdited}
           />
         </div>
         <div className={'post-card-body' + (isDomainHovering ? ' is-domain-hover' : '')}>

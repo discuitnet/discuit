@@ -938,7 +938,7 @@ func GetUserFeed(ctx context.Context, db *sql.DB, viewer *uid.ID, userID uid.ID,
 		for _, comment := range comments {
 			commentItemsMap[comment.ID].Item = comment
 		}
-		if err := getCommentsPostTitles(ctx, db, comments, viewer); err != nil {
+		if err := getCommentsPostTitlesAndAuthors(ctx, db, comments, viewer); err != nil {
 			return nil, err
 		}
 	}
@@ -949,9 +949,14 @@ func GetUserFeed(ctx context.Context, db *sql.DB, viewer *uid.ID, userID uid.ID,
 	return set, nil
 }
 
-func getCommentsPostTitles(ctx context.Context, db *sql.DB, comments []*Comment, viewer *uid.ID) error {
+func getCommentsPostTitlesAndAuthors(ctx context.Context, db *sql.DB, comments []*Comment, viewer *uid.ID) error {
+	viewerAdmin, err := IsAdmin(db, viewer)
+	if err != nil {
+		return err
+	}
 	postIDs := make([]uid.ID, len(comments))
 	postTitles := make(map[uid.ID]string, len(comments))
+	postAuthors := make(map[uid.ID]string, len(comments))
 	for i, comment := range comments {
 		postIDs[i] = comment.PostID
 	}
@@ -966,15 +971,25 @@ func getCommentsPostTitles(ctx context.Context, db *sql.DB, comments []*Comment,
 			return fmt.Errorf("populating comments' postTitle, could not find post title of post id %v", post.ID)
 		}
 
+		if post.AuthorUsername == "" {
+			return fmt.Errorf("populating comments' postAuthor, could not find post author of post id %v", post.ID)
+		}
+
 		if _, ok := postTitles[post.ID]; ok {
 			continue
 		}
 
 		postTitles[post.ID] = post.Title
+		if post.AuthorDeleted && !viewerAdmin {
+			postAuthors[post.ID] = "ghost"
+		} else {
+			postAuthors[post.ID] = post.AuthorUsername
+		}
 	}
 
 	for _, comment := range comments {
 		comment.PostTitle = postTitles[comment.PostID]
+		comment.PostAuthorName = postAuthors[comment.PostID]
 	}
 
 	return nil
@@ -1081,7 +1096,7 @@ func GetEditedFeed(ctx context.Context, db *sql.DB, viewer *uid.ID, limit int, t
 		for _, comment := range comments {
 			commentItemsMap[comment.ID].Item = comment
 		}
-		if err := getCommentsPostTitles(ctx, db, comments, viewer); err != nil {
+		if err := getCommentsPostTitlesAndAuthors(ctx, db, comments, viewer); err != nil {
 			return nil, err
 		}
 	}

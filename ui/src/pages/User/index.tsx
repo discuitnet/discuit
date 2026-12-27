@@ -122,7 +122,7 @@ const User = () => {
   const [userLoading, setUserLoading] = useState(user ? 'loaded' : 'loading');
 
   const url = `/api/users/${username}`;
-  const feedId = `${url}/feed?filter=${feedFilter === 'overview' ? '' : feedFilter}&limit=3`; // partial endpoint
+  const feedId = `${url}/feed?filter=${feedFilter === 'overview' ? '' : feedFilter}`; // partial endpoint
 
   useEffect(() => {
     if (user) {

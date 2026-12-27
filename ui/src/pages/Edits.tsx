@@ -1,20 +1,16 @@
 import { useSelector } from 'react-redux';
+import { Comment } from '../serverTypes';
 import Feed from '../components/Feed';
 import { FeedItem } from '../slices/feedsSlice';
-//import { isInfiniteScrollingDisabled } from './Settings/devicePrefs';
+import { isInfiniteScrollingDisabled } from './Settings/devicePrefs';
 import { MainState } from '../slices/mainSlice';
+import { MemorizedComment } from './User/Comment';
 import { MemorizedPostCard } from '../components/PostCard/PostCard';
 import { mfetchjson } from '../helper';
-import { Comment } from '../serverTypes';
-import { RootState } from '../store';
+import PageTitle from '../components/PageTitle';
 import { Post } from '../slices/postsSlice';
-import { MemorizedComment } from './User/Comment';
-
-/*
-interface SiteEditsState {
-  comments: Comment[] | null;
-  next: string | null;
-}*/
+import { RootState } from '../store';
+import Sidebar from '../components/Sidebar';
 
 interface EditFeedAPIResponse {
   items: {
@@ -24,21 +20,13 @@ interface EditFeedAPIResponse {
   next: string | null;
 }
 
-
 export default function Edits() {
-  const feedId = '/api/edited?limit=3'; // partial endpoint
+  const feedId = '/api/edited?limit=10'; // partial endpoint
   const layout = useSelector<RootState>((state) => state.main.feedLayout) as string;
   const compact = layout === 'compact';
   const viewer = useSelector<RootState>((state) => state.main.user) as MainState['user'];
 
-
-  function sleep(time: any) {
-    return new Promise((resolve) => setTimeout(resolve, time));
-  }
-
   const handleFeedFetch = async (next: string | null | undefined = null) => {
-    await sleep(10000); // Sleep for 2 seconds
-    console.log("handleFeedFetch", next);
     const url = next === null ? feedId : `${feedId}&next=${next}`;
     const res = (await mfetchjson(url)) as EditFeedAPIResponse;
     const items = (res.items || []).map((item) => {
@@ -67,22 +55,28 @@ export default function Edits() {
           disableEmbeds={Boolean(viewer && viewer.embedsOff)}
           compact={compact}
           feedItemKey={item.key}
+          showEdited={true}
         />
       );
     }
     if (item.type === 'comment') {
-      return <MemorizedComment comment={item.item as Comment} />;
+      return <MemorizedComment comment={item.item as Comment} showEdited={true} />;
     }
   };
 
   return (
-    <Feed
-      className="posts-feed"
-      feedId={feedId}
-      onFetch={handleFeedFetch}
-      onRenderItem={handleRenderItem}
-      infiniteScrollingDisabled={false} //isInfiniteScrollingDisabled()
-      compact={compact}
-    />
-  )
+    <div className="page-content page-home wrap page-grid">
+      <PageTitle title="Most recent edits" />
+      <meta name="robots" content="noindex" />
+      <Sidebar />
+      <Feed
+        className="posts-feed"
+        feedId={feedId}
+        onFetch={handleFeedFetch}
+        onRenderItem={handleRenderItem}
+        infiniteScrollingDisabled={isInfiniteScrollingDisabled()}
+        compact={compact}
+      />
+    </div>
+  );
 }

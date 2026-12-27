@@ -9,10 +9,17 @@ import { Comment as CommentType } from '../../serverTypes';
 const Comment = ({
   comment,
   onRemoveFromList,
+  showEdited = false,
 }: {
   comment: CommentType;
   onRemoveFromList?: (commentId: string) => void;
+  showEdited?: boolean;
 }) => {
+  const showEditedSign =
+    showEdited &&
+    (comment.editedAt
+      ? new Date(comment.editedAt).valueOf() - new Date(comment.createdAt).valueOf() > 5 * 60000
+      : false);
   return (
     <div className="comment">
       <div className="comment-head">
@@ -33,6 +40,15 @@ const Comment = ({
         </Link>
         <span>
           <TimeAgo time={comment.createdAt} />.
+          {showEditedSign && (
+            <TimeAgo
+              className="post-card-heading-ago"
+              time={comment.editedAt!}
+              prefix=" Edited "
+              suffix="."
+              short
+            />
+          )}
         </span>
       </div>
       <Link

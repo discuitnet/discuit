@@ -504,7 +504,7 @@ func GetListItems(ctx context.Context, db *sql.DB, listID, limit int, sort ListI
 		commentItemsMap[comment.ID].TargetItem = comment
 	}
 	if len(comments) > 0 {
-		if err := getCommentsPostTitles(ctx, db, comments, viewer); err != nil {
+		if err := getCommentsPostTitlesAndAuthors(ctx, db, comments, viewer); err != nil {
 			return nil, err
 		}
 	}
