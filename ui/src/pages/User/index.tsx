@@ -276,7 +276,7 @@ const User = () => {
       return (
         <MemorizedPostCard
           initialPost={item.item as Post}
-          disableEmbeds={user && user.embedsOff}
+          disableEmbeds={viewer?.embedsOff}
           compact={compact}
           feedItemKey={item.key}
         />
