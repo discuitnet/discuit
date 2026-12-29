@@ -229,12 +229,12 @@ func (s *Server) getEditedFeed(w *responseWriter, r *request) error {
 		timestamp, idstamp, _ := strings.Cut(nextText, ".")
 		timeCursor, err = strconv.ParseInt(timestamp, 10, 64)
 		if err != nil {
-			return httperr.NewBadRequest("invalid_cursor", "Invalid edited posts pagination cursor.")
+			return httperr.NewBadRequest("invalid_cursor", "Invalid edited items time cursor.")
 		}
 
 		idCursor, err = strconv.ParseInt(idstamp, 10, 64)
 		if err != nil {
-			return httperr.NewBadRequest("invalid_cursor", "Invalid edited posts pagination cursor.")
+			return httperr.NewBadRequest("invalid_cursor", "Invalid edited items id cursor.")
 		}
 	}
 

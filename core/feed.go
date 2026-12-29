@@ -1013,8 +1013,7 @@ type EditedItem struct {
 	ID         int         `json:"id"`
 	TargetType ContentType `json:"targetType"`
 	TargetID   uid.ID      `json:"targetId"`
-	EditedAt   time.Time   `json:"editedAt"`   // When the list item was created, not the target item.
-	TargetItem any         `json:"targetItem"` // Either a Post or a Comment.
+	EditedAt   time.Time   `json:"editedAt"` // When the item was edited.
 }
 
 func GetEditedFeed(ctx context.Context, db *sql.DB, viewer *uid.ID, limit int, timeCursor int64, idCursor int64) (*EditedFeedResultSet, error) {
@@ -1033,6 +1032,7 @@ func GetEditedFeed(ctx context.Context, db *sql.DB, viewer *uid.ID, limit int, t
 	if err != nil {
 		return nil, err
 	}
+
 	var ids []uid.ID
 	var types []ContentType
 	var nextTimeCursor sql.NullTime // save the last item's time/id for the next cursor

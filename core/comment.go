@@ -486,6 +486,9 @@ func (c *Comment) Save(ctx context.Context, db *sql.DB, user uid.ID) error {
 	if !c.AuthorID.EqualsTo(user) {
 		return errNotAuthor
 	}
+
+	c.Body = utils.TruncateUnicodeString(c.Body, maxCommentBodyLength)
+
 	now := time.Now()
 	err := msql.Transact(ctx, db, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "UPDATE comments SET body = ?, edited_at = ? WHERE id = ? AND deleted_at IS NULL", c.Body, now, c.ID); err != nil {

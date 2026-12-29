@@ -1,89 +1,55 @@
-import { useEffect, useState } from 'react';
-import { useDispatch } from 'react-redux';
-import Button from '../components/Button';
-import PageLoading from '../components/PageLoading';
-import Sidebar from '../components/Sidebar';
-import SimpleFeed, { SimpleFeedItem } from '../components/SimpleFeed';
-import { mfetchjson } from '../helper';
-import { useLoading } from '../hooks';
+import { useSelector } from 'react-redux';
 import { Comment } from '../serverTypes';
-import { snackAlertError } from '../slices/mainSlice';
+import Feed from '../components/Feed';
+import { FeedItem } from '../slices/feedsSlice';
+import { isInfiniteScrollingDisabled } from './Settings/devicePrefs';
 import { MemorizedComment } from './User/Comment';
+import { mfetchjson } from '../helper';
 import PageTitle from '../components/PageTitle';
-import { AppDispatch } from '../store';
+import { RootState } from '../store';
+import Sidebar from '../components/Sidebar';
 
-interface SiteCommentsState {
+interface SiteCommentsAPIResponse {
   comments: Comment[] | null;
   next: string | null;
 }
 
 export default function Comments() {
-  const [commentsState, setCommentsState] = useState<SiteCommentsState>({
-    comments: null,
-    next: null,
-  });
-  const [loading, setLoading] = useLoading('loading');
+  const feedId = '/api/comments?limit=25';
+  const layout = useSelector<RootState>((state) => state.main.feedLayout) as string;
+  const compact = layout === 'compact';
 
-  const dispatch = useDispatch<AppDispatch>();
-  useEffect(() => {
-    const f = async () => {
-      try {
-        const res = await fetchSiteComments();
-        setCommentsState(res);
-        setLoading('loaded');
-      } catch (error) {
-        dispatch(snackAlertError(error));
-        setLoading('error');
-      }
+  const handleFeedFetch = async (next: string | null | undefined = null) => {
+    const url = next === null ? feedId : `${feedId}&next=${next}`;
+    const res = (await mfetchjson(url)) as SiteCommentsAPIResponse;
+    const items = (res.comments || []).map((item) => {
+      const comment = item as Comment;
+      return new FeedItem(comment, 'comment', comment.id);
+    });
+
+    return {
+      items,
+      next: res.next,
     };
-    f();
-  }, [dispatch, setLoading]);
-
-  const [feedReloading, setFeedReloading] = useState(false);
-  const fetchNextItems = async () => {
-    if (feedReloading || !commentsState.next) return;
-    try {
-      setFeedReloading(true);
-      const res = await fetchSiteComments(commentsState.next);
-      setCommentsState((prev) => {
-        return {
-          comments: [...prev.comments!, ...(res.comments || [])],
-          next: res.next,
-        };
-      });
-    } catch (error) {
-      dispatch(snackAlertError(error));
-    } finally {
-      setFeedReloading(false);
-    }
   };
 
-  const handleRenderItem = (item: Comment) => {
-    return <MemorizedComment comment={item} />;
+  const handleRenderItem = (item: FeedItem) => {
+    return <MemorizedComment comment={item.item as Comment} />;
   };
-
-  if (loading !== 'loaded') {
-    return <PageLoading />;
-  }
-
-  const feedItems: SimpleFeedItem<Comment>[] = [];
-  commentsState.comments!.forEach((comment) => feedItems.push({ item: comment, key: comment.id }));
 
   return (
     <div className="page-content page-home wrap page-grid">
-      <PageTitle title="Most recent comments" />
+      <PageTitle title="Most recent edits" />
       <meta name="robots" content="noindex" />
       <Sidebar />
-      <div className="document dashboard-page-content dashboard-page-comments">
-        <SimpleFeed items={feedItems} onRenderItem={handleRenderItem} />
-          <Button className="is-more-button" loading={feedReloading} onClick={fetchNextItems}>
-            More
-          </Button>
-      </div>
+      <Feed
+        className="posts-feed"
+        feedId={feedId}
+        onFetch={handleFeedFetch}
+        onRenderItem={handleRenderItem}
+        infiniteScrollingDisabled={isInfiniteScrollingDisabled()}
+        compact={compact}
+      />
     </div>
   );
-}
-
-async function fetchSiteComments(next?: string): Promise<SiteCommentsState> {
-  return mfetchjson(`/api/comments` + (next !== undefined ? `?next=${next}` : ''));
 }

@@ -269,8 +269,9 @@ func (s *Server) getComments(w *responseWriter, r *request) error {
 	if next := r.urlQueryParamsValue("next"); next != "" {
 		nextPtr = &next
 	}
+	limit, err := getFeedLimit(r.urlQueryParams(), s.config.PaginationLimit, s.config.PaginationLimitMax)
 
-	comments, nextNext, err := core.GetSiteComments(r.ctx, s.db, 100, nextPtr, r.viewer)
+	comments, nextNext, err := core.GetSiteComments(r.ctx, s.db, limit, nextPtr, r.viewer)
 	if err != nil {
 		return err
 	}

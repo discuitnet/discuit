@@ -1055,12 +1055,8 @@ func (p *Post) Delete(ctx context.Context, db *sql.DB, user uid.ID, g UserGroup,
 				deleted_content_at = ?, 
 				deleted_content_by = ?, 
 				deleted_content_as = ? 
-			WHERE id = ?;`, setBody)
+			WHERE id = ?`, setBody)
 			if _, err := tx.ExecContext(ctx, q, now, user, g, p.ID); err != nil {
-				return err
-			}
-			q = "DELETE FROM posts_comments_edited WHERE target_id = ? AND target_type = ?"
-			if _, err := tx.ExecContext(ctx, q, p.ID, ContentTypePost); err != nil {
 				return err
 			}
 
