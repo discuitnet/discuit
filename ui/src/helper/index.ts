@@ -1,6 +1,8 @@
 import { Image, UserGroup } from '../serverTypes.js';
 import React from 'react';
 
+export { truncateStringWithDots } from './truncateStringWithDots';
+
 export function stringCount(
   num: number,
   onlyName = false,
@@ -469,11 +471,4 @@ export function copyToClipboard(text: string): boolean {
     }
   }
   return false;
-}
-
-export function truncateStringWithDots(str: string, maxLength: number, suffix = '...'): string {
-  if (str.length > maxLength) {
-    return str.substring(0, maxLength) + suffix;
-  }
-  return str;
 }
