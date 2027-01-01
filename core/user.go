@@ -1154,7 +1154,7 @@ func (u *User) RemoveBadge(db *sql.DB, id int) error {
 		return ErrUserDeleted
 	}
 
-	_, err := db.Exec("DELTE FROM user_badges WHERE id = ? and user_id = ?", id, u.ID)
+	_, err := db.Exec("DELETE FROM user_badges WHERE id = ? AND user_id = ?", id, u.ID)
 	return err
 }
 
