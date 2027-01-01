@@ -30,6 +30,7 @@ import { AppDispatch, RootState } from '../store';
 import { SVGClose, SVGSearch } from '../SVGs';
 import LoginForm from '../views/LoginForm';
 import JoinButton from './Community/JoinButton';
+import { matchesCommunitySearch } from './communitySearch';
 import { isInfiniteScrollingDisabled } from './Settings/devicePrefs';
 
 const prepareText = (isMobile = false) => {
@@ -79,10 +80,7 @@ const AllCommunities = () => {
   };
 
   const handleRenderItem = (item: FeedItem<Community>) => {
-    if (
-      searchQuery !== '' &&
-      !item.item.name.toLowerCase().includes(searchQuery.trim().toLowerCase())
-    ) {
+    if (!matchesCommunitySearch(item.item, searchQuery)) {
       return null;
     }
     return <ListItem community={item.item} />;
