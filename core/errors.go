@@ -20,6 +20,7 @@ var (
 	errNotAdmin  = httperr.NewForbidden("not_admin", "You are not an admin.")
 
 	errImageNotFound = httperr.NewNotFound("image-not-found", "Image not found.")
+	errImageTooLarge = httperr.NewBadRequest("image-too-large", "The uploaded image dimensions exceed the maximum allowed size.")
 
 	errCommunityNotFound = httperr.NewNotFound("community/not-found", "Community not found.")
 
