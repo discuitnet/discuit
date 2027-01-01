@@ -262,3 +262,24 @@ func (s *Server) commentVote(w *responseWriter, r *request) error {
 
 	return w.writeJSON(comment)
 }
+
+// /api/comments [GET]
+func (s *Server) getComments(w *responseWriter, r *request) error {
+	var nextPtr *string
+	if next := r.urlQueryParamsValue("next"); next != "" {
+		nextPtr = &next
+	}
+	limit, err := getFeedLimit(r.urlQueryParams(), s.config.PaginationLimit, s.config.PaginationLimitMax)
+
+	comments, nextNext, err := core.GetSiteComments(r.ctx, s.db, limit, nextPtr, r.viewer)
+	if err != nil {
+		return err
+	}
+
+	res := struct {
+		Comments []*core.Comment `json:"comments"`
+		Next     *string         `json:"next"`
+	}{comments, nextNext}
+
+	return w.writeJSON(res)
+}

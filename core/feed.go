@@ -938,7 +938,7 @@ func GetUserFeed(ctx context.Context, db *sql.DB, viewer *uid.ID, userID uid.ID,
 		for _, comment := range comments {
 			commentItemsMap[comment.ID].Item = comment
 		}
-		if err := getCommentsPostTitles(ctx, db, comments, viewer); err != nil {
+		if err := getCommentsPostTitlesAndAuthors(ctx, db, comments, viewer); err != nil {
 			return nil, err
 		}
 	}
@@ -949,9 +949,14 @@ func GetUserFeed(ctx context.Context, db *sql.DB, viewer *uid.ID, userID uid.ID,
 	return set, nil
 }
 
-func getCommentsPostTitles(ctx context.Context, db *sql.DB, comments []*Comment, viewer *uid.ID) error {
+func getCommentsPostTitlesAndAuthors(ctx context.Context, db *sql.DB, comments []*Comment, viewer *uid.ID) error {
+	viewerAdmin, err := IsAdmin(db, viewer)
+	if err != nil {
+		return err
+	}
 	postIDs := make([]uid.ID, len(comments))
 	postTitles := make(map[uid.ID]string, len(comments))
+	postAuthors := make(map[uid.ID]string, len(comments))
 	for i, comment := range comments {
 		postIDs[i] = comment.PostID
 	}
@@ -966,16 +971,135 @@ func getCommentsPostTitles(ctx context.Context, db *sql.DB, comments []*Comment,
 			return fmt.Errorf("populating comments' postTitle, could not find post title of post id %v", post.ID)
 		}
 
+		if post.AuthorUsername == "" {
+			return fmt.Errorf("populating comments' postAuthor, could not find post author of post id %v", post.ID)
+		}
+
 		if _, ok := postTitles[post.ID]; ok {
 			continue
 		}
 
 		postTitles[post.ID] = post.Title
+		if post.AuthorDeleted && !viewerAdmin {
+			postAuthors[post.ID] = "ghost"
+		} else {
+			postAuthors[post.ID] = post.AuthorUsername
+		}
 	}
 
 	for _, comment := range comments {
 		comment.PostTitle = postTitles[comment.PostID]
+		comment.PostAuthorName = postAuthors[comment.PostID]
 	}
 
 	return nil
+}
+
+// EditedFeedItem is a post or a comment which has been edited.
+type EditedFeedItem struct {
+	// Item is either a post or a comment.
+	Item any `json:"item"`
+	// Type is Item's type.
+	Type ContentType `json:"type"`
+}
+
+// EditedFeedResultSet holds the edited feed's items.
+type EditedFeedResultSet struct {
+	Items []EditedFeedItem `json:"items"`
+	Next  *string          `json:"next"`
+}
+
+type EditedItem struct {
+	ID         int         `json:"id"`
+	TargetType ContentType `json:"targetType"`
+	TargetID   uid.ID      `json:"targetId"`
+	EditedAt   time.Time   `json:"editedAt"` // When the item was edited.
+}
+
+func GetEditedFeed(ctx context.Context, db *sql.DB, viewer *uid.ID, limit int, timeCursor int64, idCursor int64) (*EditedFeedResultSet, error) {
+	query := "SELECT id, target_type, target_id, edited_at FROM posts_comments_edited "
+	args := []any{}
+	if timeCursor > 0 {
+		query += "WHERE (edited_at < ? OR (edited_at = ? AND id <= ?)) "
+		timeUnix := time.Unix(0, timeCursor)
+		args = append(args, timeUnix, timeUnix, idCursor)
+	}
+	query += "ORDER BY edited_at DESC, id DESC LIMIT ?"
+	args = append(args, limit+1)
+	var rows *sql.Rows
+	var err error
+	rows, err = db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+
+	var ids []uid.ID
+	var types []ContentType
+	var nextTimeCursor sql.NullTime // save the last item's time/id for the next cursor
+	var nextIdCursor int64
+	for rows.Next() {
+		tId := uid.ID{}
+		var t ContentType
+		if err = rows.Scan(&nextIdCursor, &t, &tId, &nextTimeCursor); err != nil {
+			return nil, err
+		}
+		ids = append(ids, tId)
+		types = append(types, t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return &EditedFeedResultSet{Items: []EditedFeedItem{}}, nil
+	}
+
+	max := len(ids) - 1
+	if len(ids) < limit+1 {
+		max = len(ids)
+	}
+	var (
+		set             = &EditedFeedResultSet{Items: make([]EditedFeedItem, max)}
+		postIDs         = make([]uid.ID, 0, max)
+		commentIDs      = make([]uid.ID, 0, max)
+		postItemsMap    = make(map[uid.ID]*EditedFeedItem, max)
+		commentItemsMap = make(map[uid.ID]*EditedFeedItem, max)
+	)
+	if len(ids) > max {
+		set.Next = new(string)
+		*set.Next = strconv.FormatInt(nextTimeCursor.Time.UnixNano(), 10) + "." + strconv.FormatInt(nextIdCursor, 10)
+	}
+	for i := 0; i < max; i++ {
+		item := &set.Items[i]
+		item.Type = types[i]
+		if types[i] == ContentTypePost {
+			postIDs = append(postIDs, ids[i])
+			postItemsMap[ids[i]] = item
+		} else if types[i] == ContentTypeComment {
+			commentIDs = append(commentIDs, ids[i])
+			commentItemsMap[ids[i]] = item
+		}
+	}
+	if len(postIDs) > 0 {
+		posts, err := GetPostsByIDs(ctx, db, viewer, true, postIDs...)
+		if err != nil {
+			return nil, err
+		}
+		for _, post := range posts {
+			postItemsMap[post.ID].Item = post
+		}
+	}
+	if len(commentIDs) > 0 {
+		comments, err := GetCommentsByIDs(ctx, db, viewer, commentIDs...)
+		if err != nil {
+			return nil, err
+		}
+		for _, comment := range comments {
+			commentItemsMap[comment.ID].Item = comment
+		}
+		if err := getCommentsPostTitlesAndAuthors(ctx, db, comments, viewer); err != nil {
+			return nil, err
+		}
+	}
+
+	return set, nil
 }

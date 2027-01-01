@@ -218,24 +218,12 @@
     }
 }
 
-.dashboard-page-comments,
 .dashboard-page-users {
     .dashboard-page-content {
         display: flex;
         flex-direction: column;
         .is-more-button {
             margin-top: var(--gap);
-        }
-    }
-}
-
-.dashboard-page-comments {
-    .simple-feed {
-        > * {
-            margin-bottom: var(--gap);
-            &:last-child {
-                margin-bottom: 0;
-            }
         }
     }
 }

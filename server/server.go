@@ -149,7 +149,9 @@ func New(db *sql.DB, conf *config.Config) (*Server, error) {
 	r.Handle("/api/posts/{postID}/comments/{commentID}", s.withHandler(s.updateComment)).Methods("PUT")
 	r.Handle("/api/posts/{postID}/comments/{commentID}", s.withHandler(s.deleteComment)).Methods("DELETE")
 	r.Handle("/api/comments/{commentID}", s.withHandler(s.getComment)).Methods("GET")
+	r.Handle("/api/comments", s.withHandler(s.getComments)).Methods("GET")
 	r.Handle("/api/_commentVote", s.withHandler(s.commentVote)).Methods("POST")
+	r.Handle("/api/edited", s.withHandler(s.getEditedFeed)).Methods("GET")
 
 	r.Handle("/api/communities", s.withHandler(s.getCommunities)).Methods("GET")
 	r.Handle("/api/communities", s.withHandler(s.createCommunity)).Methods("POST")
@@ -192,7 +194,6 @@ func New(db *sql.DB, conf *config.Config) (*Server, error) {
 
 	r.Handle("/api/_admin", s.withHandler(s.adminActions)).Methods("POST")
 	r.Handle("/api/users", s.withHandler(s.getUsers)).Methods("GET")
-	r.Handle("/api/comments", s.withHandler(s.getComments)).Methods("GET")
 	r.Handle("/api/reports", s.withHandler(s.getReports)).Methods("GET")
 
 	r.Handle("/api/_link_info", s.withHandler(s.getLinkInfo)).Methods("GET")

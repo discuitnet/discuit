@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/discuitnet/discuit/core"
 	"github.com/discuitnet/discuit/internal/httperr"
@@ -205,6 +206,41 @@ func (s *Server) feed(w *responseWriter, r *request) error {
 		}
 
 		return w.writeJSON(res)
+	}
+
+	return w.writeJSON(set)
+}
+
+// /api/edited [GET]
+// return a feed of nondeleted posts and comments that have been most recently edited
+func (s *Server) getEditedFeed(w *responseWriter, r *request) error {
+	query := r.urlQueryParams()
+	limit, err := getFeedLimit(query, s.config.PaginationLimit, s.config.PaginationLimitMax)
+	if err != nil {
+		return err
+	}
+	var timeCursor, idCursor int64
+	nextText := query.Get("next")
+	if nextText == "null" || nextText == "undefined" || nextText == "" {
+		nextText = ""
+		timeCursor = 0
+		idCursor = 0
+	} else {
+		timestamp, idstamp, _ := strings.Cut(nextText, ".")
+		timeCursor, err = strconv.ParseInt(timestamp, 10, 64)
+		if err != nil {
+			return httperr.NewBadRequest("invalid_cursor", "Invalid edited items time cursor.")
+		}
+
+		idCursor, err = strconv.ParseInt(idstamp, 10, 64)
+		if err != nil {
+			return httperr.NewBadRequest("invalid_cursor", "Invalid edited items id cursor.")
+		}
+	}
+
+	set, err := core.GetEditedFeed(r.ctx, s.db, r.viewer, limit, timeCursor, idCursor)
+	if err != nil {
+		return err
 	}
 
 	return w.writeJSON(set)

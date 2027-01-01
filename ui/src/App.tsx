@@ -32,7 +32,9 @@ import About from './pages/About';
 import AdminDashboard from './pages/AdminDashboard';
 import AllCommunities from './pages/AllCommunities';
 import AppLoading from './pages/AppLoading';
+import Comments from './pages/Comments';
 import Community from './pages/Community';
+import Edits from './pages/Edits';
 import Guidelines from './pages/Guidelines';
 import Home from './pages/Home';
 import { List, Lists } from './pages/Lists';
@@ -306,6 +308,8 @@ const AppSwitch = () => {
         <Route path="/subscriptions" element={<Home />} />
         <Route path="/all" element={<Home />} />
         <Route path="/moderating" element={<Home />} />
+        <Route path="/comments" element={<Comments />} />
+        <Route path="/edits" element={<Edits />} />
         <Route path="/communities" element={<AllCommunities />} />
         <Route
           path="/admin/*"
