@@ -84,7 +84,8 @@ const YoutubeEmbed = ({ url }: { url: string }) => {
   if (timestamp != 0) {
     additionalParams = `?start=${timestamp}`;
   }
-  if (playlist != '') {
+  // Other list types can break the embed.
+  if (playlist.startsWith('PL') || playlist.startsWith('OLAK5uy_')) {
     additionalParams += (additionalParams != '' ? '&' : '?') + `listType=playlist&list=${playlist}`;
   }
 
